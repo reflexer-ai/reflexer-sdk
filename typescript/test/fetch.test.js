@@ -540,6 +540,22 @@ describe("The client's own timeout at reflexer", () => {
     assert.equal(failure.name, "TimeoutError");
     assert.deepEqual(seen, []);
   });
+
+  test("a call of the OpenAI SDK whose own signal timed out is over for its caller: nothing more is sent", async () => {
+    for (const make of [(/** @type {any} */ fetch) => new check.stock.OpenAI({ apiKey: "made-up", maxRetries: 0, fetch: index.openai.fetch(key, { fetch }) }),
+      (/** @type {any} */ fetch) => new sdk.openai.OpenAI({ apiKey: "made-up", maxRetries: 0, reflexerKey: key, fetch })]) {
+      /** @type {string[]} */
+      const seen = [];
+      const own = async (/** @type {string} */ url, /** @type {any} */ init) => {
+        init.signal?.throwIfAborted(); // as `fetch` does, with nothing sent
+        seen.push(new URL(url).host);
+        return new URL(url).host === check.REFLEXER ? check.stalled(init.signal) : check.served(new URL(url));
+      };
+      await assert.rejects(make(own).chat.completions.create({ model: "m", messages: [] }, { signal: AbortSignal.timeout(TIMEOUT) }), /aborted/);
+      await new Promise((done) => setTimeout(done, TIMEOUT)); // time for a call past the error
+      assert.deepEqual(seen, [check.REFLEXER]);
+    }
+  });
 });
 
 describe("Real sockets", () => {

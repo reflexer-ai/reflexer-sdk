@@ -45,11 +45,11 @@ function through(wire, way) {
 
   /** @type {Fetch} */
   async function routed(input, init = {}) {
-    tested(new Headers(init.headers));
+    const named = tested(new Headers(init.headers));
     checked(new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined))); // a wrong value throws here, before anything is sent
     const streamed = STREAMED.test(String(input).split(/[?#]/)[0]) || /"stream":\s*true/.test(textOf(init.body) ?? ""); // after a timeout, its caller has ended it already
     const live = !init.signal?.aborted; // the client's own signal, still live as reflexer's leg starts
-    const began = live && !streamed ? performance.now() : null;
+    const began = live && !streamed && !named.includes("openai") ? performance.now() : null; // openai ends its call at the signal, and hands it on: a call sent after it is one nobody receives
     try {
       const ours = toReflexer(reflexer, input, init);
       if (ours) {

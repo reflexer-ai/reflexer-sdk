@@ -3,21 +3,40 @@
 Public names alone. The transport also goes by itself: `genai.Client(http_options={"httpx_client": reflexer.gemini.http_client(key)})`.
 A served answer's model and id are at `model_version` and `response_id`; reflexer's price, at `sdk_http_response.headers`.
 """
-import httpx, inspect
+import inspect, os
 from google import genai
-try:
-    import httpx2
-    LIBRARIES = (httpx2, httpx)  # either, as google-genai is set to use
-except ImportError:
-    LIBRARIES = (httpx,)
-from . import BASE, Reflexer, supported
+from . import BASE, Reflexer, installed, supported
 from .transport import Both, Through, closed_unless_its_loop_ended, setup_http_client
 from .wires import GENERATE
 
-supported("google-genai", [2])
+supported("google-genai", [2, 3])
+LIBRARIES = {}  # the HTTP libraries installed, either of which google-genai can use
+try:
+    import httpx
+    LIBRARIES["httpx"] = httpx
+except ImportError:
+    pass
+try:
+    import httpx2
+    LIBRARIES["httpx2"] = httpx2
+except ImportError:
+    pass
+RELEASE = [int(part) for part in installed("google-genai").split(".")[:2]]
 
-http_client       = setup_http_client(httpx.Client,      GENERATE)
-async_http_client = setup_http_client(httpx.AsyncClient, GENERATE)
+
+def library(*given):
+    """The HTTP library google-genai would use. From 2.33, the one its environment variable names; from 3.0, else that of
+    the first thing of either in `given`, the client's own HTTP clients and arguments; else its default, httpx2 from 3.0."""
+    named = ["httpx2" if RELEASE >= [3, 0] else "httpx", *LIBRARIES]
+    if RELEASE >= [3, 0]:
+        named = [kind.__module__.split(".")[0] for each in given for kind in type(each).__mro__] + named
+    if RELEASE >= [2, 33]:
+        named = [os.environ.get("GOOGLE_GENAI_HTTP_CLIENT", "").lower().strip()] + named
+    return LIBRARIES[next(name for name in named if name in LIBRARIES)]
+
+
+http_client       = setup_http_client(lambda: library().Client(),      GENERATE)
+async_http_client = setup_http_client(lambda: library().AsyncClient(), GENERATE)
 
 
 def own_client(kind, given, arguments):
@@ -30,18 +49,19 @@ ABOVE = ("event_hooks", "auth", "params", "headers", "cookies", "timeout", "foll
 
 
 def library_of(request):
-    return next((library for library in LIBRARIES if isinstance(request, library.Request)), httpx)
+    return next(each for each in LIBRARIES.values() if isinstance(request, each.Request))
 
 
 def client_args(key, own=None, base=BASE, sample=1.0, namespace=None, answer=True, store=True, pass_through=False, timeout_ms=None):
     """What to give as both `client_args` and `async_client_args`, for what builds its own `genai.Client` and takes only
     those. `own`, the client's own: split as `setup_http_client`
-    splits a client, so its hooks run once, above, and never see our key. A transport given also keeps the SDK off aiohttp."""
+    splits a client, so its hooks run once, above, and never see our key. A transport given also keeps the SDK off aiohttp.
+    `limits`, which an HTTP client given a transport does not read, tells google-genai the library of `own`, hidden in ours."""
     own, one = own or {}, Reflexer(key, GENERATE, base, sample, namespace=namespace, answer=answer, store=store, pass_through=pass_through, timeout_ms=timeout_ms)
     below = {name: value for name, value in own.items() if name not in ABOVE}
     above = {name: value for name, value in own.items() if name in ABOVE}
-    return {"follow_redirects": True} | above | {"transport": Both(library_of, lambda library: Through(one, own_client(library.Client, None, below)),
-                                                                   lambda library: Through(one, own_client(library.AsyncClient, None, below)))}
+    return {"follow_redirects": True, "limits": library(*own.values()).Limits()} | above | {
+        "transport": Both(library_of, lambda of: Through(one, own_client(of.Client, None, below)), lambda of: Through(one, own_client(of.AsyncClient, None, below)))}
 
 
 class Client(genai.Client):
@@ -50,11 +70,12 @@ class Client(genai.Client):
         options = genai.types.HttpOptions.model_validate(http_options or {})
         way = dict(base=reflexer_base, sample=sample, namespace=reflexer_namespace, answer=reflexer_answer,
                  store=reflexer_store, pass_through=reflexer_pass_through, timeout_ms=reflexer_timeout_ms)
-        self.reflexer_http = http_client(reflexer_key, own_client(httpx.Client, options.httpx_client, options.client_args), **way)
+        of = library(options.httpx_client, options.httpx_async_client, *(options.client_args or {}).values(), *(options.async_client_args or {}).values())
+        self.reflexer_http = http_client(reflexer_key, own_client(of.Client, options.httpx_client, options.client_args), **way)
         self.reflexer_built = options.httpx_client is None
         self.reflexer_async_built = options.httpx_async_client is None
         self.reflexer_async_http = async_http_client(reflexer_key, options.httpx_async_client, **way) if options.httpx_async_client is not None \
-            else httpx.AsyncClient(**client_args(reflexer_key, options.async_client_args, **way))  # one for each event loop, as stock's own
+            else of.AsyncClient(**client_args(reflexer_key, options.async_client_args, **way))  # one for each event loop, as stock's own
         super().__init__(http_options=options.model_copy(update={
             "httpx_client": self.reflexer_http, "httpx_async_client": self.reflexer_async_http,
         }), **config)

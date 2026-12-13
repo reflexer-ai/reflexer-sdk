@@ -1,6 +1,6 @@
 """What a case calls: its world of stand-ins, the stock SDKs, one call through an SDK's public method, what reflexer's
 answer says. A case: `cases.py`."""
-import asyncio, base64, hashlib, logging, os, random, threading, time, uuid
+import asyncio, base64, hashlib, importlib.metadata, logging, os, random, threading, time, uuid
 
 from . import bedrock, resolver, standins
 from .standins import STRAIGHT_TEXT, SERVED_TEXT, Proxy, Standin
@@ -10,6 +10,7 @@ MESSAGES = [{"role": "user", "content": "Hi"}]
 PROVIDER_KEY = {"openai": "sk-made-up", "azure": "az-made-up", "anthropic": "sk-ant-made-up", "gemini": "ai-made-up", "acme": "acme-made-up"}
 AZURE_ENDPOINT = "https://made-up.openai.azure.com"
 AZURE_VERSION = "2024-10-21"
+GEMINI_VERSION = "v1beta" if importlib.metadata.version("google-genai").startswith("2.") else "v1"  # the API version its calls name by default
 SKIP = "Reflexer-Skip"
 REFLEXER_NAMES = ["api.reflexer.ai"]
 PROVIDER_NAMES = ["api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "openrouter.ai",

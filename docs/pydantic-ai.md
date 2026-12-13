@@ -75,6 +75,6 @@ All options: [Advanced](advanced.md).
 
 ## Supported versions
 
-Pydantic AI 2 on Python 3.10+, with `openai` 3, `anthropic` 2 and `google-genai` 2.
+Pydantic AI 2 on Python 3.10+, with `openai` 3, `anthropic` 2 and `google-genai` 2 or 3.
 
 Next: [When reflexer fails](when-reflexer-fails.md) · [Advanced](advanced.md) · [Reference](reference.md)

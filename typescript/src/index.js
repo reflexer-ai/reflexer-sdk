@@ -157,7 +157,7 @@ export const gemini = provider(WIRES.gemini, (input, init) => globalThis.fetch(i
 export const SDKS = [
   { name: "openai", majors: [7], floor: "7.0.0", label: /OpenAI\/JS ([0-9.]+)/ },
   { name: "@anthropic-ai/sdk", majors: [1], floor: "1.0.0", label: /Anthropic\/JS ([0-9.]+)/ },
-  { name: "@google/genai", majors: [2], floor: "2.29.0", label: /\bgoogle-genai-sdk\/([0-9.]+)/ },
+  { name: "@google/genai", majors: [2, 3], floor: "2.29.0", label: /\bgoogle-genai-sdk\/([0-9.]+)/ },
 ];
 
 /**

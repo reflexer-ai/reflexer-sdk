@@ -587,21 +587,21 @@ describe("Majors", () => {
     const own = check.mock(check.served);
     const call = index.gemini.fetch(key, { fetch: own.fetch })("https://generativelanguage.googleapis.com/v1beta/models/m:generateContent",
       { method: "POST", body: "{}", headers: { "user-agent": "google-genai-sdk/2.28.0 gl-node/v24.0.0" } });
-    await assert.rejects(call, /tested on @google\/genai 2 from 2\.29\.0, not 2\.28\.0/);
+    await assert.rejects(call, /tested on @google\/genai 2,3 from 2\.29\.0, not 2\.28\.0/);
     assert.deepEqual(own.seen, []);
   });
 
   test("an untested major of openai or Anthropic throws at import", async () => {
     for (const [file, majors] of [["openai.js", 'name: "openai", majors: [7]'], ["anthropic.js", 'name: "@anthropic-ai/sdk", majors: [1]']]) {
-      await check.planted("index.js", majors, majors.replace(/\[\d+\]/, "[0]"), async (faulty) => {
+      await check.planted("index.js", majors, majors.replace(/\[[\d, ]+\]/, "[0]"), async (faulty) => {
         assert.match(String(faulty[file.replace(".js", "")].failure), /tested on/, file);
       });
     }
   });
 
   test("an untested major throws on the stock class given reflexer's fetch too, and on the one line, never misroutes", async () => {
-    for (const [name, majors] of [["openai", 'name: "openai", majors: [7]'], ["anthropic", 'name: "@anthropic-ai/sdk", majors: [1]'], ["gemini", 'name: "@google/genai", majors: [2]']]) {
-      await check.planted("index.js", majors, majors.replace(/\[\d+\]/, "[0]"), async (faulty) => {
+    for (const [name, majors] of [["openai", 'name: "openai", majors: [7]'], ["anthropic", 'name: "@anthropic-ai/sdk", majors: [1]'], ["gemini", 'name: "@google/genai", majors: [2, 3]']]) {
+      await check.planted("index.js", majors, majors.replace(/\[[\d, ]+\]/, "[0]"), async (faulty) => {
         for (const [line, call] of check.sdkCalls(faulty).filter(([line]) => line === `${name}, by fetch` || (name === "gemini" && line === name))) {
           const own = check.mock(check.served);
           await assert.rejects(call(own.fetch, {}), (/** @type {any} */ failure) => /tested on/.test(`${failure} ${failure.cause}`), line);
@@ -612,7 +612,7 @@ describe("Majors", () => {
   });
 
   test("on the one line, google-genai's major is read when the client sets its own user agent, and a call naming none throws", async () => {
-    await check.planted("index.js", 'name: "@google/genai", majors: [2]', 'name: "@google/genai", majors: [0]', async (faulty) => {
+    await check.planted("index.js", 'name: "@google/genai", majors: [2, 3]', 'name: "@google/genai", majors: [0]', async (faulty) => {
       const own = check.mock(check.served);
       const client = new faulty.gemini.GoogleGenAI({ apiKey: "made-up", reflexerKey: faulty.key,
         httpOptions: { fetch: own.fetch, headers: { "User-Agent": "made-up-app/1.0" } } });

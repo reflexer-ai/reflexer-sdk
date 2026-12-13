@@ -157,7 +157,7 @@ def sampling_a_tenth_sends_about_a_tenth(t):
 MESSAGE_PATH = {
     "openai": "/openai/v1/chat/completions",
     "anthropic": "/anthropic/v1/messages",
-    "gemini": "/gemini/v1beta/models/frontier-z:generateContent",
+    "gemini": f"/gemini/{harness.GEMINI_VERSION}/models/frontier-z:generateContent",
     "azure": f"/azure/openai/deployments/frontier-d/chat/completions?api-version={harness.AZURE_VERSION}",
 }
 
@@ -722,7 +722,7 @@ def redirect_with_none_of_our_headers_goes_straight(t):
     relayed_redirect(t, 302, {})
 
 
-MESSAGE_PATH_AT_A_PROVIDER = {"openai": "/v1/chat/completions", "anthropic": "/v1/messages", "gemini": "/v1beta/models/frontier-z:generateContent",
+MESSAGE_PATH_AT_A_PROVIDER = {"openai": "/v1/chat/completions", "anthropic": "/v1/messages", "gemini": f"/{harness.GEMINI_VERSION}/models/frontier-z:generateContent",
                               "azure": "/openai/deployments/frontier-d/chat/completions"}
 
 

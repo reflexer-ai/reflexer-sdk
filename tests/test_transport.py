@@ -2,10 +2,12 @@
 Run: python -m unittest tests.test_transport
 """
 import asyncio, importlib.metadata, json, os, sys, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 import httpx, httpx2
+from google import genai
 import reflexer, reflexer.gemini
 from reflexer.transport import setup_http_client
 
@@ -339,6 +341,45 @@ class GeminiWithAiohttp(unittest.TestCase):
         made = lambda handler: genai.Client(api_key="made-up", http_options={
             "httpx_client": reflexer.gemini.http_client(KEY, own=httpx.Client(transport=httpx.MockTransport(handler)))})
         self.assertEqual(self.calls_reach(made), ["aiohttp, past reflexer"])
+
+
+class GeminiLibrary(unittest.TestCase):
+    """The HTTP library under Gemini's calls is the one google-genai uses by itself, httpx or httpx2 (its default from its
+    major 3), so what the client gives it fits, and what it raises is what the client catches."""
+    WAYS = [(args, named) for args in ({}, {"timeout": httpx.Timeout(3)}, {"timeout": httpx2.Timeout(3)}, {"trust_env": False}) for named in (None, "httpx", "httpx2", "auto")]
+
+    def raised(self, make, args, named):
+        """What a call raises, sync and async, with nothing listening at either address."""
+        options = {"base_url": "https://127.0.0.1:9", "client_args": dict(args), "async_client_args": dict(args), "httpx_async_client": None}
+        with mock.patch.dict(os.environ, {"GOOGLE_GENAI_HTTP_CLIENT": named} if named else {}):
+            if not named:
+                os.environ.pop("GOOGLE_GENAI_HTTP_CLIENT", None)
+            client = make(options)
+            found = [type(client._api_client._httpx_client), type(client._api_client._async_httpx_client)]
+            failures = []
+            for call in (lambda: client.models.generate_content(model="m", contents="x"),
+                         lambda: asyncio.run(client.aio.models.generate_content(model="m", contents="x"))):
+                try:
+                    call()
+                except Exception as failure:
+                    failures.append(type(failure))
+        return [next(kind.__module__.split(".")[0] for kind in each.__mro__ if kind.__module__.startswith("httpx")) for each in found], failures
+
+    def check(self, make):
+        for args, named in self.WAYS:
+            if any(str(type(value).__module__).startswith("httpx") and named in ("httpx", "httpx2") and named != type(value).__module__.split(".")[0] for value in args.values()):
+                continue  # one library named, an object of the other given: stock fails too
+            with self.subTest(args=args, named=named), mock.patch.object(genai._api_client, "has_aiohttp", False):
+                self.assertEqual(self.raised(make, args, named), self.raised(lambda options: genai.Client(api_key="made-up", http_options=options), args, named))
+
+    def test_reflexers_client_uses_the_library_stock_does(self):
+        self.check(lambda options: reflexer.gemini.Client(api_key="made-up", reflexer_key=KEY, http_options=options))
+
+    def test_the_stock_client_given_reflexers_arguments_uses_the_library_it_would(self):
+        def made(options):
+            given = {name: reflexer.gemini.client_args(KEY, own=options[name]) for name in ("client_args", "async_client_args")}
+            return genai.Client(api_key="made-up", http_options=options | given)
+        self.check(made)
 
 
 @unittest.skipIf(tuple(map(int, importlib.metadata.version("google-genai").split(".")[:2])) < CONTINUES_FROM, "google-genai before 2.30 makes one call")

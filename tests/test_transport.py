@@ -466,16 +466,19 @@ class GeminiStock(unittest.TestCase):
             self.assertEqual(self.verified({"client_args": {"verify": given}}), [given, given])
             self.assertEqual(self.verified({"async_client_args": {"verify": given}}), [given, given])
             self.assertEqual(self.verified({"async_client_args": {"ssl": given}}), [own, given])
+            self.assertEqual(self.verified({"client_args": {"ssl": given}}), [own, own])  # aiohttp's alone: stock's sync calls do not read it
 
     def test_it_works_with_one_of_the_two_libraries_installed(self):
-        """google-genai 3 brings httpx2 alone; its major 2, httpx alone."""
-        absent, present = ("httpx2", "httpx") if importlib.metadata.version("google-genai").startswith("2.") else ("httpx", "httpx2")
-        code = (f"import sys; sys.modules['{absent}'] = None\nimport {present} as of, reflexer.gemini\n"
-                "answers = of.MockTransport(lambda request: of.Response(200, json={'modelVersion': request.url.host}, headers={'reflexer-status-origin': 'reflexer'}))\n"
-                f"client = reflexer.gemini.Client(api_key='made-up', reflexer_key='{KEY}', http_options={{'client_args': {{'transport': answers}}}})\n"
-                "print(client.models.generate_content(model='m', contents='x').model_version)")
-        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT)
-        self.assertEqual(done.stdout.strip(), "api.reflexer.ai", done.stderr[-600:])
+        """google-genai 3 brings httpx2 alone, and its major 2 httpx alone; from 2.33 it runs on either."""
+        release = tuple(map(int, importlib.metadata.version("google-genai").split(".")[:2]))
+        for absent, present in (("httpx", "httpx2"), ("httpx2", "httpx")) if release >= (2, 33) else (("httpx2", "httpx"),):
+            code = (f"import sys; sys.modules['{absent}'] = None\nimport {present} as of, reflexer.gemini\nreflexer.gemini.trusted(of)\n"
+                    "answers = of.MockTransport(lambda request: of.Response(200, json={'modelVersion': request.url.host}, headers={'reflexer-status-origin': 'reflexer'}))\n"
+                    f"client = reflexer.gemini.Client(api_key='made-up', reflexer_key='{KEY}', http_options={{'client_args': {{'transport': answers}}}})\n"
+                    "print(client.models.generate_content(model='m', contents='x').model_version)")
+            done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT)
+            with self.subTest(present=present):
+                self.assertEqual(done.stdout.strip(), "api.reflexer.ai", done.stderr[-600:])
 
 
 @unittest.skipIf(tuple(map(int, importlib.metadata.version("google-genai").split(".")[:2])) < CONTINUES_FROM, "google-genai before 2.30 makes one call")

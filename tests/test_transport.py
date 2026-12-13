@@ -1,7 +1,7 @@
 """The transport, offline on the HTTP library's own mock transport; all values made up.
 Run: python -m unittest tests.test_transport
 """
-import asyncio, json, os, sys, unittest
+import asyncio, importlib.metadata, json, os, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
@@ -17,6 +17,7 @@ SECRET = "rfx1_aaaaakq_" + "a" * 52
 KEY = f"{SECRET}_{reflexer.checksum(SECRET)}"  # made up, of the form
 LONG = 10**6  # seconds: past every wait
 HUNG_UP_WITHIN = 5  # seconds the stand-in is given to see a cancelled call's socket close
+CONTINUES_FROM = (2, 30)  # the google-genai release that brought automatic continuation
 REACHED_WITHIN = 10  # seconds a call is given to reach the stand-in, on a loaded machine
 
 
@@ -340,6 +341,7 @@ class GeminiWithAiohttp(unittest.TestCase):
         self.assertEqual(self.calls_reach(made), ["aiohttp, past reflexer"])
 
 
+@unittest.skipIf(tuple(map(int, importlib.metadata.version("google-genai").split(".")[:2])) < CONTINUES_FROM, "google-genai before 2.30 makes one call")
 class GeminiContinuation(unittest.TestCase):
     """google-genai's automatic continuation, on by default: a reply ending in `CONTINUATION` with a token makes the
     library call again. Pins what the client reads of each call's headers (docs/limits.md); each hop answered

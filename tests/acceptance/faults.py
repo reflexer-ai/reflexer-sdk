@@ -623,12 +623,17 @@ FREEZES = {
 }
 
 
-def a_freeze(case):
-    """The whole machine frozen once, where it breaks the case (`FREEZES`): every thread of the case's process stopped
+# A case that judges its tries itself (`next_call_tries_reflexer`), frozen in its first call: its next one comes too late to
+# judge, so it tries again with a fresh client, over what the first try left at the stand-ins.
+LATE_NEXT_CALLS = {"no_harm_a_body_not_read_goes_straight_and_counts_no_failure": (arrival("provider", 1), 0.7)}
+
+
+def a_freeze(case, freezes=FREEZES):
+    """The whole machine frozen once, where it breaks the case (`freezes`): every thread of the case's process stopped
     and continued by a process of its own, the thread that met the event waiting on it."""
-    if case not in FREEZES:
+    if case not in freezes:
         return
-    event, seconds = FREEZES[case]
+    event, seconds = freezes[case]
     real_init, real_select, real_made = standins.Standin.__init__, standins.select.select, standins.Standin._made
     frozen, made, counted = [], {}, []
 
@@ -675,4 +680,5 @@ def a_freeze(case):
         standins.Standin.__init__ = init
 
 
-CONDITIONS = {"late_notice": late_notice, "a_stall_on_the_return": a_stall_on_the_return, "a_freeze": a_freeze}
+CONDITIONS = {"late_notice": late_notice, "a_stall_on_the_return": a_stall_on_the_return, "a_freeze": a_freeze,
+              "a_late_next_call": lambda case: a_freeze(case, LATE_NEXT_CALLS)}

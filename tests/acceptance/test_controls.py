@@ -173,6 +173,7 @@ SLOW_MACHINE = {
                     "bedrock_the_clients_timeout_holds_on_reflexers_leg", "bedrock_litellm_async_the_clients_timeout_holds_on_reflexers_leg"],
     "a_stall_on_the_return": ["breaker_outage_trace_at_the_full_share", "breaker_outage_trace_at_the_one_percent_share"],
     "a_freeze": sorted(faults.FREEZES),  # each `steady` case, frozen where it breaks
+    "a_late_next_call": sorted(faults.LATE_NEXT_CALLS),
 }
 def held_past_the_late_notice(row):
     import cases
@@ -181,7 +182,8 @@ def held_past_the_late_notice(row):
 
 
 FIRED = {"late_notice": held_past_the_late_notice, "a_stall_on_the_return": lambda row: "tried again" in row["saw"],
-         "a_freeze": lambda row: "tried again after the machine stalled" in row["saw"]}  # each came about
+         "a_freeze": lambda row: "tried again after the machine stalled" in row["saw"],
+         "a_late_next_call": lambda row: "provider 2" in row["saw"]}  # each came about: the last, a second try's first call
 # Cases no fault turns red, and why each is kept.
 NOT_JUDGED = {
     "measure_time_added_on_loopback": "records time added per call; no bound to hold",
@@ -264,6 +266,15 @@ class Controls(unittest.TestCase):
             self.assertEqual(sorted({row["case"] for row in rows}), sorted(SLOW_MACHINE[condition]), f"{condition}: not every case ran")
             for row in (row for row in rows if row["status"] == "pass"):
                 self.assertTrue(FIRED[condition](row), f"{condition} did not come about in {row['case']}/{row['sdk']}: {row['saw'][:300]}")
+
+    def test_a_library_not_installed_is_said_and_the_run_goes_on(self):
+        """drift's oldest releases run without the frameworks: the version line must not end the run."""
+        code = ("import importlib.metadata as installed, runpy, sys\nstock = installed.version\n"
+                "def version(name):\n    if name == 'pydantic-ai-slim':\n        raise installed.PackageNotFoundError(name)\n    return stock(name)\n"
+                f"installed.version = version\nsys.argv = ['run.py', '--only', 'routing_a_message_call', '--sdk', 'openai']\nrunpy.run_path({os.path.join(HERE, 'run.py')!r}, run_name='__main__')")
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=RUN_LIMIT)
+        self.assertIn("pydantic-ai-slim not installed", done.stdout + done.stderr)
+        self.assertIn("pass 1, fail 0", done.stdout, done.stderr[-600:])
 
     def test_an_unknown_fault_is_refused(self):
         done = subprocess.run([sys.executable, os.path.join(HERE, "run.py"), "--fault", "made_up"], capture_output=True, text=True,

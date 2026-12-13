@@ -148,6 +148,7 @@ def events_for(path, text, served=False):
     first, second = [{"id": whole["id"], "object": "chat.completion.chunk", "created": 1, "model": whole["model"],
                       "choices": [{"index": 0, "delta": {"role": "assistant", "content": part}, "finish_reason": None}]}
                      for part in (text[:4], text[4:])]
+    second["choices"][0]["finish_reason"] = "stop"  # as a provider ends one: LiteLLM raises on a stream ended with none
     second["usage"] = whole["usage"]  # sent unasked: whether reflexer heeds a client's `include_usage` is reflexer's to say
     return [f"data: {json.dumps(first)}\n\n".encode(), f"data: {json.dumps(second)}\n\n".encode(), b"data: [DONE]\n\n"]
 

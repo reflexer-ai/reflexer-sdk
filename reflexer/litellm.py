@@ -28,7 +28,7 @@ caching), where stock builds its client with it; so the handler the hook gives e
 import asyncio, atexit, contextvars, copy, datetime, functools, inspect, re, threading, time
 import httpx, litellm
 from litellm.integrations.custom_logger import CustomLogger
-from litellm.litellm_core_utils.completion_timeout import CompletionTimeout
+from litellm.litellm_core_utils import completion_timeout
 from litellm.litellm_core_utils.request_timeout_resolver import get_configured_request_timeout
 from litellm.utils import supports_httpx_timeout
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler, HTTPHandler, get_ssl_verify
@@ -214,10 +214,18 @@ class Hook(CustomLogger):
         call's arguments: ours goes only where it is taken; a call given the client's own aiohttp session keeps it."""
         if call_type == "acompletion" and isinstance(kwargs.get("client"), (type(None), Handler)) and kwargs.get("shared_session") is None:
             taken = provider(kwargs)
-            timeout = CompletionTimeout.resolve(kwargs.get("timeout"), kwargs, taken, global_timeout=get_configured_request_timeout(),
-                                                supports_httpx_timeout=supports_httpx_timeout)  # as stock resolves it
-            kwargs["client"] = Handler(transport=self.transport, timeout=timeout) if taken in HANDLED else None
+            kwargs["client"] = Handler(transport=self.transport, timeout=timeout_of(kwargs, taken)) if taken in HANDLED else None
         return kwargs
+
+
+def timeout_of(kwargs, taken):
+    """The call's timeout, by LiteLLM's own resolver, as stock resolves it; releases that ask the kind of stream are told it."""
+    resolve, kind = completion_timeout.CompletionTimeout.resolve, {}
+    if "stream_kind" in inspect.signature(resolve).parameters:
+        name = "NOT_STREAMED" if kwargs.get("stream") is not True else "FAKED" if kwargs.get("fake_stream") is True else "LIVE"
+        kind["stream_kind"] = completion_timeout.StreamKind[name]
+    return resolve(kwargs.get("timeout"), kwargs, taken, global_timeout=get_configured_request_timeout(),
+                   supports_httpx_timeout=supports_httpx_timeout, **kind)
 
 
 def provider(kwargs):
@@ -286,6 +294,7 @@ def through(reflexer_key, base=BASE, sample=1.0, namespace=None, answer=True, st
     given = {"client_session": getattr(litellm, "client_session", None), "aclient_session": getattr(litellm, "aclient_session", None), "sync_transport": was}
     own = {name: getattr(value, "reflexer_own", value) for name, value in given.items()}  # the client's, under a last line's
     try:
+        timeout_of({}, HANDLED[0])  # tried as the line runs: a release that changes its resolver fails the line, never a call
         litellm.sync_transport = own["sync_transport"]  # so LiteLLM's own HTTP client, made now by its settings, is over it
         sync = Wires(HTTPHandler(client=httpx.Client()).create_client(), way)  # a handler holding none over the client's
         # own transport, whose finalizer would close it

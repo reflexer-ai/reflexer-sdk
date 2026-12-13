@@ -49,7 +49,7 @@ function through(wire, way) {
     checked(new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined))); // a wrong value throws here, before anything is sent
     const streamed = STREAMED.test(String(input).split(/[?#]/)[0]) || /"stream":\s*true/.test(textOf(init.body) ?? ""); // after a timeout, its caller has ended it already
     const live = !init.signal?.aborted; // the client's own signal, still live as reflexer's leg starts
-    const began = live && !streamed && !named.includes("openai") ? performance.now() : null; // openai ends its call at the signal, and hands it on: a call sent after it is one nobody receives
+    const began = live && !streamed && !named.includes("openai") ? performance.now() : null; // openai ends its call at a signal it was given, and hands it on: an answer after it would reach nobody
     try {
       const ours = toReflexer(reflexer, input, init);
       if (ours) {
@@ -174,11 +174,13 @@ export function supported(name, version) {
 
 /**
  * The provider SDKs a call's user agent names, each checked by `supported`. A call naming none goes as before: the fetch
- * form takes a provider's calls from any client.
+ * form takes a provider's calls from any client. LangChain's OpenAI classes put their own name in openai's place, and leave
+ * its version in a header of its SDK's.
  * @param {Headers} headers
  */
 export function tested(headers) {
-  const label = `${headers.get("user-agent") ?? ""} ${headers.get("x-goog-api-client") ?? ""}`;
+  const agent = (headers.get("user-agent") ?? "").replace(/\blangchainjs-(azure-)?openai\b/, `OpenAI/JS ${headers.get("x-stainless-package-version")}`);
+  const label = `${agent} ${headers.get("x-goog-api-client") ?? ""}`;
   const named = SDKS.map(({ name, label: pattern }) => [name, pattern.exec(label)?.[1]]).filter(([, version]) => version);
   for (const [name, version] of named) supported(String(name), String(version));
   return named.map(([name]) => name);

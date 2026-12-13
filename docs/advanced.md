@@ -77,7 +77,8 @@ Where each library takes it:
 | OpenAI, Anthropic, AnthropicBedrock (TypeScript) | `{ headers: { "Reflexer-Skip": "true" } }` as the call's second argument |
 | Gemini (TypeScript) | `config: { httpOptions: { headers: { "Reflexer-Skip": "true" } } }` |
 | The AI SDK | `headers: { "Reflexer-Skip": "true" }` in `generateText`; on Bedrock, `providerOptions: { reflexer: { skip: true } }` |
-| LangChain.js | `invoke("Hi", { options: { headers: { "Reflexer-Skip": "true" } } })` |
+| LangChain.js's `ChatOpenAI` | `invoke("Hi", { options: { headers: { "Reflexer-Skip": "true" } } })` |
+| LangChain.js's `ChatAnthropic` | `invoke("Hi", { headers: { "Reflexer-Skip": "true" } })` |
 | The AWS SDK for JavaScript | `client.send(command, { reflexerSkip: true })` |
 
 On Bedrock, langchain-aws, Strands and Pydantic AI make the boto3 call themselves. For these libraries, set the header with a hook on the client. The hook sets the header on every call while the hook is registered.

@@ -125,6 +125,7 @@ function staysStraight(input, init) {
  * `stock`, the `fetch` its SDK uses when given none, if not the global one.
  * @param {Wire} wire
  * @param {Fetch} [stock]
+ * @returns {{ fetch: (key: string, options?: Omit<Way, "key">) => Fetch }} said, not inferred: the declarations lose it otherwise
  */
 export function provider(wire, stock) {
   return {

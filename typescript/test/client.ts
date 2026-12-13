@@ -1,5 +1,5 @@
-// A client's TypeScript, checked against the declarations the package ships by `npm run build`, never run: each line the
-// docs show must compile as a client compiles it.
+// A client's TypeScript, checked against the declarations the package ships by `npm run build`, never run: the
+// classes and the `fetch` functions, as the docs show them.
 import { ChatAnthropic } from "@langchain/anthropic";
 import { ChatOpenAI } from "@langchain/openai";
 import * as reflexer from "@reflexer-ai/sdk";

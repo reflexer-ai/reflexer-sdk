@@ -502,13 +502,14 @@ if sys.argv[1] == "after its loop":
         self.assertEqual([arrival for arrival in self.world.provider.seen if b"replay_response" in (arrival.body or b"")], [])
 
     def test_an_async_calls_timeout_is_as_stock_resolves_it(self):
-        """None given, the call's own, or one LiteLLM takes as text: what each request of the call is bounded by, as stock."""
+        """None given, the call's own, one LiteLLM takes as text, or a limit for each phase: what each request of the call
+        is bounded by, as stock."""
         import httpx
         read, real = [], httpx.AsyncClient.send
 
         async def send(client, request, **options):
             if request.url.host != harness.REFLEXER_NAMES[0]:
-                read.append(request.extensions.get("timeout", {}).get("read"))
+                read.append(tuple(request.extensions.get("timeout", {}).get(phase) for phase in ("connect", "read", "write", "pool")))
             return await real(client, request, **options)
 
         def bounds(line, given):
@@ -521,7 +522,7 @@ if sys.argv[1] == "after its loop":
                 said = [self.ask(provider, True, **given) for provider in ("gemini", "bedrock")]
             return said, list(read)
         self.world.reflexer.set("busy")  # each call to the provider too, by the same handler
-        for given in ({"timeout": NONE}, {"timeout": "5"}, {"timeout": CALL_TIMEOUT}):
+        for given in ({"timeout": NONE}, {"timeout": "5"}, {"timeout": CALL_TIMEOUT}, {"timeout": httpx.Timeout(7, connect=2)}, {"timeout": httpx.Timeout(7, read=None)}):
             with self.subTest(given=given):
                 (stock_said, stock_read), (said, ours) = bounds(False, given), bounds(True, given)
                 self.assertEqual(said, stock_said)
@@ -579,9 +580,13 @@ if sys.argv[1] == "after its loop":
 
         def asks_more(*given, made_up, **named):
             return None
-        with mock.patch.object(CompletionTimeout, "resolve", asks_more), self.assertRaises(TypeError):
-            reflexer.litellm.through(self.world.key)
-        self.assertEqual([getattr(litellm, name, None) for name in GLOBALS] + [list(litellm.callbacks)], before)
+
+        def knows_no_stream(timeout, kwargs, *given, **named):
+            return {False: None}[kwargs.get("stream", False)]
+        for changed, raised in ((asks_more, TypeError), (knows_no_stream, KeyError)):
+            with mock.patch.object(CompletionTimeout, "resolve", changed), self.assertRaises(raised):
+                reflexer.litellm.through(self.world.key)
+            self.assertEqual([getattr(litellm, name, None) for name in GLOBALS] + [list(litellm.callbacks)], before)
 
     def test_our_handler_is_taken_back_from_a_call_to_a_provider_that_takes_none(self):
         """A fallback to another provider, on a LiteLLM that carries the failing call's `client` over to it."""
@@ -598,7 +603,7 @@ if sys.argv[1] == "after its loop":
                 else:
                     bedrock.without_litellms_line()
                 with cached_contents() as timeouts, mock.patch.object(litellm, "disable_aiohttp_transport", True):
-                    self.ask("gemini", True, messages=CACHED, timeout=CALL_TIMEOUT, stream_timeout=2 * CALL_TIMEOUT, **given)
+                    self.ask("gemini", True, messages=CACHED, timeout=CALL_TIMEOUT, stream_timeout=CALL_TIMEOUT / 2, **given)  # the shorter: a faked stream takes the longer
                 seen.append(timeouts)
             with self.subTest(given=given):
                 self.assertTrue(seen[0])

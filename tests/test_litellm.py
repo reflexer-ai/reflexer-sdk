@@ -11,6 +11,7 @@ import harness, scratch  # noqa: E402 the acceptance suite's stand-ins and temp 
 from harness import bedrock, certs, standins  # noqa: E402
 import litellm  # noqa: E402
 from litellm.integrations.custom_logger import CustomLogger  # noqa: E402
+from litellm.litellm_core_utils.completion_timeout import CompletionTimeout  # noqa: E402
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler, HTTPHandler  # noqa: E402
 import reflexer.litellm, reflexer.transport  # noqa: E402
 
@@ -23,6 +24,7 @@ PROVIDERS = {  # each provider's call as a LiteLLM user writes it, with its own 
     "gemini": dict(model="gemini/gemini-2.5-flash", api_key=harness.PROVIDER_KEY["gemini"]),
     "bedrock": dict(model=f"bedrock/converse/{bedrock.MODEL}", api_key=bedrock.BEARER, aws_region_name=bedrock.REGION, max_tokens=8),
 }
+CACHED = [{"role": "system", "content": [{"type": "text", "text": "made up context " * 3000, "cache_control": {"type": "ephemeral"}}]}, *MESSAGES]
 PROVIDER_KEY_HEADER = {"openai": "authorization", "azure": "api-key", "anthropic": "x-api-key", "gemini": "x-goog-api-key", "bedrock": "authorization"}
 UPSTREAM = {"azure": harness.AZURE_ENDPOINT, "bedrock": f"https://{bedrock.RUNTIME}"}  # the rest: the provider's own, named by none
 OTHERS = [  # LiteLLM's calls to other providers, at hosts the suite resolves to its stand-ins, on wires reflexer takes
@@ -105,6 +107,12 @@ class World(unittest.TestCase):
         except Exception as failure:
             return failure
 
+    async def client_after_the_hook(self):
+        """The `client` of an OpenAI call that reached the line's hook with ours, as a fallback from Anthropic carries it."""
+        hook = reflexer.litellm.Hook(None)
+        given = PROVIDERS["openai"] | {"client": reflexer.litellm.Handler()}
+        return (await hook.async_pre_call_deployment_hook(given, "acompletion"))["client"]
+
     def keyed_elsewhere(self):
         """The arrivals, anywhere but reflexer, that carried the reflexer key."""
         key = self.world.key
@@ -129,6 +137,22 @@ def logged():
         yield seen
     finally:
         litellm.callbacks.remove(logger)
+
+
+@contextlib.contextmanager
+def cached_contents():
+    """Gemini's context caching, answered here, which LiteLLM asks by the call's client with no timeout of its own: the
+    read timeout of each of its requests."""
+    import httpx
+    timeouts, real = [], httpx.AsyncClient.send
+
+    async def send(client, request, **options):
+        if "cachedContents" in request.url.path:
+            timeouts.append(request.extensions.get("timeout", {}).get("read"))
+            return httpx.Response(200, json={"cachedContents": []} if request.method == "GET" else {"name": "cachedContents/made-up"}, request=request)
+        return await real(client, request, **options)
+    with mock.patch.object(httpx.AsyncClient, "send", send):
+        yield timeouts
 
 
 class Line(World):
@@ -455,19 +479,9 @@ if sys.argv[1] == "after its loop":
     def test_each_request_of_an_async_call_has_its_timeout(self):
         """Gemini's context caching makes its own requests by the call's client, one with no timeout of LiteLLM's: each
         carries the call's, as stock's do. And Bedrock's converse route, which hands a given client none either."""
-        import httpx
-        timeouts, real = [], httpx.AsyncClient.send
-
-        async def send(client, request, **options):
-            if "cachedContents" in request.url.path:
-                timeouts.append(request.extensions.get("timeout", {}).get("read"))
-                return httpx.Response(200, json={"cachedContents": []} if request.method == "GET" else {"name": "cachedContents/made-up"}, request=request)
-            return await real(client, request, **options)
-        cached = [{"role": "system", "content": [{"type": "text", "text": "made up context " * 3000, "cache_control": {"type": "ephemeral"}}]},
-                  {"role": "user", "content": "Hi"}]
         reflexer.litellm.through(self.world.key)
-        with mock.patch.object(httpx.AsyncClient, "send", send):
-            self.assertEqual(self.ask("gemini", True, messages=cached, timeout=CALL_TIMEOUT), standins.SERVED_TEXT)
+        with cached_contents() as timeouts:
+            self.assertEqual(self.ask("gemini", True, messages=CACHED, timeout=CALL_TIMEOUT), standins.SERVED_TEXT)
         self.assertEqual(timeouts, [CALL_TIMEOUT, CALL_TIMEOUT])
         self.world.reflexer.set("stall")
         began = time.monotonic()
@@ -488,13 +502,14 @@ if sys.argv[1] == "after its loop":
         self.assertEqual([arrival for arrival in self.world.provider.seen if b"replay_response" in (arrival.body or b"")], [])
 
     def test_an_async_calls_timeout_is_as_stock_resolves_it(self):
-        """None given, the call's own, or one LiteLLM takes as text: what each request of the call is bounded by, as stock."""
+        """None given, the call's own, one LiteLLM takes as text, or a limit for each phase: what each request of the call
+        is bounded by, as stock."""
         import httpx
         read, real = [], httpx.AsyncClient.send
 
         async def send(client, request, **options):
             if request.url.host != harness.REFLEXER_NAMES[0]:
-                read.append(request.extensions.get("timeout", {}).get("read"))
+                read.append(tuple(request.extensions.get("timeout", {}).get(phase) for phase in ("connect", "read", "write", "pool")))
             return await real(client, request, **options)
 
         def bounds(line, given):
@@ -507,7 +522,7 @@ if sys.argv[1] == "after its loop":
                 said = [self.ask(provider, True, **given) for provider in ("gemini", "bedrock")]
             return said, list(read)
         self.world.reflexer.set("busy")  # each call to the provider too, by the same handler
-        for given in ({"timeout": NONE}, {"timeout": "5"}, {"timeout": CALL_TIMEOUT}):
+        for given in ({"timeout": NONE}, {"timeout": "5"}, {"timeout": CALL_TIMEOUT}, {"timeout": httpx.Timeout(7, connect=2)}, {"timeout": httpx.Timeout(7, read=None)}):
             with self.subTest(given=given):
                 (stock_said, stock_read), (said, ours) = bounds(False, given), bounds(True, given)
                 self.assertEqual(said, stock_said)
@@ -551,12 +566,48 @@ if sys.argv[1] == "after its loop":
         of ours run before it left as it was, and nothing sent off this machine."""
         reflexer.litellm.through(self.world.key)
         before = [getattr(litellm, name, None) for name in GLOBALS] + [list(litellm.callbacks)]
-        for name, dropped in (("_create_sync_transport", lambda self: None), ("create_client", lambda self: __import__("httpx").Client())):
+        for name, dropped in (("_create_sync_transport", lambda self, **given: None), ("create_client", lambda self: __import__("httpx").Client())):
             with mock.patch.object(HTTPHandler, name, dropped), mock.patch.dict(os.environ, ALL_PROXY=self.world.proxy.url), \
                     self.assertRaises(RuntimeError):
                 reflexer.litellm.through(self.world.key)  # a proxy of the machine's set: the probe goes to none
             self.assertEqual([getattr(litellm, name, None) for name in GLOBALS] + [list(litellm.callbacks)], before)
         self.assertEqual((self.world.proxy.plain, self.world.proxy.tunnels), ([], []))
+
+    def test_a_release_whose_timeout_resolver_asks_more_fails_the_line_and_changes_nothing(self):
+        """LiteLLM's own resolver of a call's timeout, which no document names, asking an argument the line does not know: the
+        line fails as it runs, where every async call would."""
+        before = [getattr(litellm, name, None) for name in GLOBALS] + [list(litellm.callbacks)]
+
+        def asks_more(*given, made_up, **named):
+            return None
+
+        def knows_no_stream(timeout, kwargs, *given, **named):
+            return {False: None}[kwargs.get("stream", False)]
+        for changed, raised in ((asks_more, TypeError), (knows_no_stream, KeyError)):
+            with mock.patch.object(CompletionTimeout, "resolve", changed), self.assertRaises(raised):
+                reflexer.litellm.through(self.world.key)
+            self.assertEqual([getattr(litellm, name, None) for name in GLOBALS] + [list(litellm.callbacks)], before)
+
+    def test_our_handler_is_taken_back_from_a_call_to_a_provider_that_takes_none(self):
+        """A fallback to another provider, on a LiteLLM that carries the failing call's `client` over to it."""
+        self.assertIsNone(asyncio.run(self.client_after_the_hook()))
+
+    def test_a_streams_own_timeout_is_as_stock_applies_it(self):
+        """`stream_timeout`, which newer releases apply to a stream: on Gemini's context caching, whose requests have the
+        timeout of the call's client."""
+        for given in (dict(stream=True), dict(stream=False), dict(stream=True, fake_stream=True)):
+            seen = []
+            for line in (False, True):
+                if line:
+                    reflexer.litellm.through(self.world.key)
+                else:
+                    bedrock.without_litellms_line()
+                with cached_contents() as timeouts, mock.patch.object(litellm, "disable_aiohttp_transport", True):
+                    self.ask("gemini", True, messages=CACHED, timeout=CALL_TIMEOUT, stream_timeout=CALL_TIMEOUT / 2, **given)  # the shorter: a faked stream takes the longer
+                seen.append(timeouts)
+            with self.subTest(given=given):
+                self.assertTrue(seen[0])
+                self.assertEqual(seen[1], seen[0])
 
 
 class Broken(World):
@@ -627,13 +678,7 @@ class Broken(World):
                 kwargs["client"] = reflexer.litellm.Handler(transport=self.transport)
             return kwargs
         with mock.patch.object(reflexer.litellm.Hook, "async_pre_call_deployment_hook", kept):
-            reflexer.litellm.through(self.world.key)
-
-            async def failing_over():
-                return await litellm.acompletion(messages=MESSAGES, num_retries=0, timeout=5, fallbacks=[PROVIDERS["openai"] | {"api_base": OWN_BASE["openai"]}],
-                                                 **PROVIDERS["anthropic"] | {"api_base": "https://127.0.0.1:9/"})
-            with self.assertRaises(Exception):
-                asyncio.run(failing_over())
+            self.assertIsInstance(asyncio.run(self.client_after_the_hook()), reflexer.litellm.Handler)
 
     def test_a_client_made_for_each_call_turns_it_red(self):
         with mock.patch.object(reflexer.litellm.Wires, "now", lambda self: self.lines or self.over(self.inner())):  # none kept

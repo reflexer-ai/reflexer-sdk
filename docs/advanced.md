@@ -146,6 +146,8 @@ console.log(reply.choices[0].message.content);
 Hello! How can I help you today?
 ```
 
+In a `.ts` file, cast the argument of `create` to `any`: the types of your provider SDK do not have this field.
+
 Gemini takes the field in the call's `http_options`:
 
 <!-- example: served python -->

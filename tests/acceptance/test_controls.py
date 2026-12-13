@@ -155,7 +155,7 @@ CONTROLS = {
     "bedrock_no_replay_guard": [("bedrock_a_replay_reflexer_does_not_take_never_reaches_bedrock", "*")],
     "bedrock_timeout_not_read": [("bedrock_litellm_async_the_clients_timeout_holds_on_reflexers_leg", "litellm")],
     "bedrock_handlers_answer_ignored": [("bedrock_a_handler_of_the_clients_that_answers_is_the_answer", "*")],
-    "bedrock_copy_is_stock": [("bedrock_the_sdks_own_copy_stays_on_reflexer", "*")],
+    "bedrock_copy_drops_our_client": [("bedrock_the_sdks_own_copy_stays_on_reflexer", "*")],
     "bedrock_key_on_the_clients_request": [("no_harm_on_bedrock_reflexer_busy", "boto3"), ("no_harm_on_bedrock_reflexer_busy", "aiobotocore")],
     "bedrock_own_session": [("bedrock_a_closed_client_leaves_no_connection_to_reflexer", "boto3")],
     "bedrock_first_loops_session": [("bedrock_aiobotocore_a_client_entered_in_a_second_event_loop_is_served", "aiobotocore")],

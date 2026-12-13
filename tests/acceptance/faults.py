@@ -3,7 +3,7 @@ what it checks breaks (`test_controls.py`). `run.py --fault NAME` plants one in 
 it dies with the case. A fault changes the SDK (`reflexer`) or the client's line (`lines.py`), never a case."""
 import builtins, copy, json, os, subprocess, time, types
 
-import httpx, httpx2
+import anthropic, httpx, httpx2
 from google.genai import types as genai_types
 
 import reflexer, reflexer.gemini, reflexer.transport as transport
@@ -395,6 +395,13 @@ def a_session_of_its_own(real, session_for):
     return through
 
 
+def copied_without_ours(stock):
+    """The SDK's own copy of a Bedrock client, given a plain HTTP client: some releases of anthropic would keep ours."""
+    def copy(self, *args, **config):
+        return stock.copy(self, *args, **{"http_client": anthropic.DefaultHttpxClient(), **config})
+    return copy
+
+
 def own_botocore_session(client):
     import botocore.httpsession
     return botocore.httpsession.URLLib3Session(verify=os.environ["AWS_CA_BUNDLE"])
@@ -540,7 +547,7 @@ FAULTS = {
     "bedrock_no_replay_guard": lambda: (setattr(bedrock, "is_replay", lambda body: False), setattr(transport, "is_replay", lambda body: False)),
     "bedrock_timeout_not_read": setter(reflexer.litellm, "Handler", Untimed),
     "bedrock_handlers_answer_ignored": on_bedrock("answered", lambda responses: False),
-    "bedrock_copy_is_stock": lambda: [setattr(cls, name, getattr(cls.__mro__[2], "copy")) for cls in
+    "bedrock_copy_drops_our_client": lambda: [setattr(cls, name, copied_without_ours(cls.__mro__[2])) for cls in
                                       (reflexer.anthropic_bedrock.AnthropicBedrock, reflexer.anthropic_bedrock.AnthropicBedrockMantle)
                                       for name in ("copy", "with_options")],
     "bedrock_key_on_the_clients_request": lambda: (on_bedrock("botocore_route", key_on_the_botocore_request)(), setattr(bedrock, "OURS", "not-ours-")),

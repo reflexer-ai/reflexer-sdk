@@ -173,6 +173,7 @@ SLOW_MACHINE = {
                     "bedrock_the_clients_timeout_holds_on_reflexers_leg", "bedrock_litellm_async_the_clients_timeout_holds_on_reflexers_leg"],
     "a_stall_on_the_return": ["breaker_outage_trace_at_the_full_share", "breaker_outage_trace_at_the_one_percent_share"],
     "a_freeze": sorted(faults.FREEZES),  # each `steady` case, frozen where it breaks
+    "a_late_next_call": sorted(faults.LATE_NEXT_CALLS),
 }
 def held_past_the_late_notice(row):
     import cases
@@ -181,7 +182,8 @@ def held_past_the_late_notice(row):
 
 
 FIRED = {"late_notice": held_past_the_late_notice, "a_stall_on_the_return": lambda row: "tried again" in row["saw"],
-         "a_freeze": lambda row: "tried again after the machine stalled" in row["saw"]}  # each came about
+         "a_freeze": lambda row: "tried again after the machine stalled" in row["saw"],
+         "a_late_next_call": lambda row: "provider 2" in row["saw"]}  # each came about: the last, a second try's first call
 # Cases no fault turns red, and why each is kept.
 NOT_JUDGED = {
     "measure_time_added_on_loopback": "records time added per call; no bound to hold",

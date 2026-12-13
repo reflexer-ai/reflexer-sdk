@@ -941,8 +941,9 @@ def kept_geminis_own_options_as_stock_takes_them(t):
 def no_harm_a_body_not_read_goes_straight_and_counts_no_failure(t):
     """A raw upload's generator could not be sent twice: straight, and the next call still tries reflexer."""
     def first(client):
+        before = len(t.reflexer.seen)  # a try on a slow machine is made again, after the last one's next call
         client.post("/chat/completions", content=(part for part in [b"{}"]), cast_to=object)
-        t.check(not t.reflexer.seen, f"reflexer got it: {t.reflexer.seen}")
+        t.check(len(t.reflexer.seen) == before, f"reflexer got it: {t.reflexer.seen[before:]}")
     next_call_tries_reflexer(t, first)
 
 

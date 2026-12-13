@@ -343,10 +343,14 @@ def installs_unpinned(root):
     not one of `INSTALLS`, its variables read as every value the file gives them: an install or a build the release's
     pins do not hold (the SDK built with its build tools unhashed, a Node package's install script run), or one not yet
     judged. A variable before it but uv's environment, a package tool's setting (an `env:` of a workflow, a file of
-    `SETTINGS`, a `[tool.uv]` key but `package`) is refused too; and uv building the SDK for `uv sync` or `uv run`,
-    which `[tool.uv] package = false` keeps it from."""
+    `SETTINGS`, a `[tool.uv]` key but `package` and those that only choose which releases the lock, hashed, holds:
+    `override-dependencies`, by name and version alone, and a group's `requires-python`) is refused too; and uv building
+    the SDK for `uv sync` or `uv run`, which `[tool.uv] package = false` keeps it from."""
     uv = tomllib.loads((root / "pyproject.toml").read_text()).get("tool", {}).get("uv", {})
-    found = [] if uv == {"package": False} else [f"pyproject.toml: [tool.uv] {uv}: only `package = false`"]
+    overrides = [each for each in uv.get("override-dependencies", []) if not re.fullmatch(r"[\w-]+[<>=!~.,\w]+", each)]  # a name and its releases
+    groups = {key for group in uv.get("dependency-groups", {}).values() for key in group} - {"requires-python"}
+    found = [f"pyproject.toml: [tool.uv] {name}" for name in sorted(uv.keys() - {"package", "override-dependencies", "dependency-groups"}) + overrides + sorted(groups)]
+    found += [] if uv.get("package") is False else ["pyproject.toml: [tool.uv] package: only `false`"]
     found += [f"{name}: a package tool's settings" for name in SETTINGS if (root / name).exists()]
     for path in sorted({path for pattern in INSTALLERS for path in root.glob(pattern)}):
         text = path.read_text()
@@ -505,6 +509,16 @@ class Broken(unittest.TestCase):
                          ["pyproject.toml", "typescript/.npmrc", ".github/workflows/made_up.yaml", *(f".github/workflows/made_up.yaml:{line}" for line in (5, 8, 9, 10))]
                          + ["docs/made_up.md"] + [f"docs/made_up.md:{line}" for line in (1, 4, 6, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19)]
                          + [f"tools/ci.sh:{line}" for line in (lines, lines + 1, lines + 3)])
+
+    def test_an_override_by_address_or_another_setting_of_uvs_turns_it_red(self):
+        path = self.root / "pyproject.toml"
+        was = path.read_text()
+        for line, said in (('override-dependencies = ["mcp @ https://made-up.example/mcp.whl"]', "mcp @ https://made-up.example/mcp.whl"),
+                           ("override-dependencies = [\"mcp>=1; python_version > '3'\"]", "mcp>=1; python_version > '3'"),
+                           ('index-url = "https://made-up.example/simple"', "index-url")):
+            kept = "\n".join(each for each in was.split("\n") if not each.startswith(line.split(" = ")[0]))
+            path.write_text(kept.replace("[tool.uv]\n", f"[tool.uv]\n{line}\n"))
+            self.assertEqual(installs_unpinned(self.root), [f"pyproject.toml: [tool.uv] {said}"])
 
     def test_an_import_outside_the_allowlist_turns_it_red(self):
         self.plant("__init__.py", "import made_up_module")

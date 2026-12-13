@@ -24,6 +24,8 @@ build-backend = "hatchling.build"
 
 [tool.uv]
 package = false  # `uv sync` and `uv run` leave the SDK uninstalled, read from the checkout: they build nothing with build tools unhashed
+dependency-groups = { dev = { requires-python = ">=3.11" } }  # the gates' tools, run on one Python; wcmatch's fixed release asks it
+override-dependencies = ["mcp>=1.30,<2", "wcmatch>=11.2"]  # semgrep pins releases with known vulnerabilities; the gates run on these
 
 [tool.hatch.build.targets.wheel]
 packages = ["reflexer"]

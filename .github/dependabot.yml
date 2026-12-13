@@ -22,6 +22,8 @@ updates:
       python-tools:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:  # aiobotocore holds botocore, and so boto3, to the few releases it is built on: they move with it
+      - dependency-name: boto3
   - package-ecosystem: npm
     directory: /typescript
     schedule:

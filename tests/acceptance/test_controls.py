@@ -267,6 +267,15 @@ class Controls(unittest.TestCase):
             for row in (row for row in rows if row["status"] == "pass"):
                 self.assertTrue(FIRED[condition](row), f"{condition} did not come about in {row['case']}/{row['sdk']}: {row['saw'][:300]}")
 
+    def test_a_library_not_installed_is_said_and_the_run_goes_on(self):
+        """drift's oldest releases run without the frameworks: the version line must not end the run."""
+        code = ("import importlib.metadata as installed, runpy, sys\nstock = installed.version\n"
+                "def version(name):\n    if name == 'pydantic-ai-slim':\n        raise installed.PackageNotFoundError(name)\n    return stock(name)\n"
+                f"installed.version = version\nsys.argv = ['run.py', '--only', 'routing_a_message_call', '--sdk', 'openai']\nrunpy.run_path({os.path.join(HERE, 'run.py')!r}, run_name='__main__')")
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=RUN_LIMIT)
+        self.assertIn("pydantic-ai-slim not installed", done.stdout + done.stderr)
+        self.assertIn("pass 1, fail 0", done.stdout, done.stderr[-600:])
+
     def test_an_unknown_fault_is_refused(self):
         done = subprocess.run([sys.executable, os.path.join(HERE, "run.py"), "--fault", "made_up"], capture_output=True, text=True,
                               timeout=RUN_LIMIT)

@@ -22,7 +22,7 @@ updates:
       python-tools:
         patterns: ["*"]
         update-types: [minor, patch]
-    ignore:  # aiobotocore holds botocore, and so boto3, to the few releases it is built on: they move with it
+    ignore:  # aiobotocore holds botocore, and so boto3, to the few releases it is built on: boto3 alone cannot move; drift tests the newest it allows
       - dependency-name: boto3
   - package-ecosystem: npm
     directory: /typescript

@@ -292,7 +292,7 @@ INSTALLS = [re.compile(form) for form in (  # the commands of a package tool the
     r"uv build --build-constraint build-constraints\.txt --require-hashes( -o \S+)?",
     r"uv sync( --locked)?( --group \S+| --no-default-groups| --python \S+)*",  # the SDK never built (`package = false`)
     r"uv run( --locked)?( --group \S+| --no-default-groups)* (python|zizmor) .*",
-    r"uv venv \S+", r"uv pip list .*", r'uv pip install --python \S+ --resolution "\$RESOLUTION"( --group \S+)*',  # drift's: no path, no build
+    r"uv venv \S+", r"uv pip list .*", r'uv pip install --no-config --python \S+ --resolution "\$RESOLUTION"( --group \S+)*',  # drift's: no path, no build
     r"npm ci --ignore-scripts", r"npm pack( --pack-destination \S+)?", r"npm run build", r"npm test", r"npm audit --audit-level=\w+",
     r"npm audit signatures", r'npm view "\$name(@\$major)?" version( --json)?',
     r"xargs npm install --no-save --ignore-scripts( < \S+)?", r"npm install /path/to/\S+\.tgz", r"npm publish \S+\.tgz .*")]

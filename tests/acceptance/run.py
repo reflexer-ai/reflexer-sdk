@@ -27,6 +27,14 @@ GRACE_AFTER_ALARM = 2  # seconds between a case's own alarm and its kill
 MAX_JOBS = 8
 
 
+def version_of(name):
+    """A library may be absent: drift's oldest releases run without the frameworks, whose cases then say they cannot."""
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return "not installed"
+
+
 def jobs_for(cases, only, only_sdk, most_tries):
     """One job per case and SDK. Those that cannot apply carry their reason and do not run. A `steady` case's tries,
     at most `most_tries`."""
@@ -236,7 +244,7 @@ def main():
         os.environ["SSL_CERT_FILE"] = os.environ["AWS_CA_BUNDLE"] = authority.ca  # AWS_CA_BUNDLE: botocore's own trust
         os.environ.update(bedrock.ENVIRONMENT)
         import cases
-        versions = ", ".join(f"{name} {importlib.metadata.version(name)}" for name in VERSIONS)
+        versions = ", ".join(f"{name} {version_of(name)}" for name in VERSIONS)
         began = time.monotonic()
         jobs = jobs_for(cases.CASES, arguments.only, arguments.sdk, arguments.tries)
         rows = run_jobs(jobs, arguments.fault, arguments.condition, (authority.context(), authority.untrusted()), tmp, arguments.jobs)

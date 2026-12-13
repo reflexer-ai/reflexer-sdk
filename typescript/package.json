@@ -43,7 +43,7 @@
     "types"
   ],
   "scripts": {
-    "build": "tsc -p .",
+    "build": "tsc -p . && tsc -p test",
     "test": "node --test --test-timeout=300000 test/*.test.js",
     "prepack": "tsc -p ."
   },

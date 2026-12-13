@@ -58,7 +58,7 @@ Then set the environment variable `REFLEXER_KEY` to the key you received at onbo
 | [Gemini](docs/gemini.md) | `google-genai` | `@google/genai` |
 | [LiteLLM](docs/litellm.md) | `litellm` | |
 | [Amazon Bedrock](docs/bedrock.md) | boto3, aiobotocore, langchain-aws, Pydantic AI, Strands, Anthropic's Bedrock clients, LiteLLM | the AWS SDK, LangChain.js, AnthropicBedrock, the AI SDK |
-| [LangChain](docs/langchain.md) | `langchain-openai`, `langchain-google-genai` | `@langchain/openai` |
+| [LangChain](docs/langchain.md) | `langchain-openai`, `langchain-google-genai` | `@langchain/openai`, `@langchain/anthropic` |
 | [Pydantic AI](docs/pydantic-ai.md) | `pydantic-ai` | |
 | [The AI SDK](docs/ai-sdk.md) | | `ai` |
 

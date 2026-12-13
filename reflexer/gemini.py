@@ -22,14 +22,20 @@ try:
 except ImportError:
     pass
 RELEASE = [int(part) for part in installed("google-genai").split(".")[:2]]
+DEFAULTS = {"follow_redirects": True} | ({"timeout": None} if RELEASE >= [2, 9] else {})  # what google-genai gives its HTTP clients
+
+
+def libraries(given):
+    """The HTTP library of each thing of one in `given`, the client's own HTTP clients and arguments."""
+    return [name for each in given for kind in type(each).__mro__ for name in LIBRARIES if kind.__module__.split(".")[0] == name]
 
 
 def library(*given):
     """The HTTP library google-genai would use. From 2.33, the one its environment variable names; from 3.0, else that of
-    the first thing of either in `given`, the client's own HTTP clients and arguments; else its default, httpx2 from 3.0."""
+    the first thing of either in `given`; else its default, httpx2 from 3.0."""
     named = ["httpx2" if RELEASE >= [3, 0] else "httpx", *LIBRARIES]
     if RELEASE >= [3, 0]:
-        named = [kind.__module__.split(".")[0] for each in given for kind in type(each).__mro__] + named
+        named = libraries(given) + named
     if RELEASE >= [2, 33]:
         named = [os.environ.get("GOOGLE_GENAI_HTTP_CLIENT", "").lower().strip()] + named
     return LIBRARIES[next(name for name in named if name in LIBRARIES)]
@@ -45,12 +51,12 @@ def trusted(of):
 
 def own_client(of, kind, given=None, arguments=None):
     """The HTTP client it would have built, by what it takes: `client_args` may hold what only aiohttp takes. Its defaults are google-genai's."""
-    taken = {name: value for name, value in (arguments or {}).items() if name in inspect.signature(getattr(of, kind)).parameters}
-    return given or getattr(of, kind)(**{"follow_redirects": True, "timeout": None} | ({} if "verify" in taken else {"verify": trusted(of)}) | taken)
+    taken = {name: value for name, value in (arguments or {}).items() if name in inspect.signature(kind).parameters}
+    return given or kind(**DEFAULTS | ({} if "verify" in taken else {"verify": trusted(of)}) | taken)
 
 
-http_client       = setup_http_client(lambda: own_client(library(), "Client"),      GENERATE)
-async_http_client = setup_http_client(lambda: own_client(library(), "AsyncClient"), GENERATE)
+http_client       = setup_http_client(lambda: own_client(library(), library().Client),      GENERATE)
+async_http_client = setup_http_client(lambda: own_client(library(), library().AsyncClient), GENERATE)
 
 
 ABOVE = ("event_hooks", "auth", "params", "headers", "cookies", "timeout", "follow_redirects", "max_redirects", "base_url")  # what the outer client acts on
@@ -64,12 +70,13 @@ def client_args(key, own=None, base=BASE, sample=1.0, namespace=None, answer=Tru
     """What to give as both `client_args` and `async_client_args`, for what builds its own `genai.Client` and takes only
     those. `own`, the client's own: split as `setup_http_client`
     splits a client, so its hooks run once, above, and never see our key. A transport given also keeps the SDK off aiohttp.
-    `limits`, which an HTTP client given a transport does not read, tells google-genai the library of `own`, hidden in ours."""
+    `limits`, which an HTTP client given a transport does not read, tells google-genai the library `own` is of, hidden in ours."""
     own, one = own or {}, Reflexer(key, GENERATE, base, sample, namespace=namespace, answer=answer, store=store, pass_through=pass_through, timeout_ms=timeout_ms)
     below = {name: value for name, value in own.items() if name not in ABOVE}
     above = {name: value for name, value in own.items() if name in ABOVE}
-    return {"follow_redirects": True, "timeout": None, "limits": library(*own.values()).Limits()} | above | {
-        "transport": Both(library_of, lambda of: Through(one, own_client(of, "Client", None, below)), lambda of: Through(one, own_client(of, "AsyncClient", None, below)))}
+    of_own = {"limits": LIBRARIES[name].Limits() for name in libraries(own.values())[:1]}
+    return DEFAULTS | of_own | above | {
+        "transport": Both(library_of, lambda of: Through(one, own_client(of, of.Client, None, below)), lambda of: Through(one, own_client(of, of.AsyncClient, None, below)))}
 
 
 class Client(genai.Client):
@@ -81,7 +88,7 @@ class Client(genai.Client):
         sync, unsync = options.client_args or {}, options.async_client_args or {}
         of = library(options.httpx_client, options.httpx_async_client, *sync.values(), *unsync.values())
         verify = {name: value for name, value in (sync or unsync).items() if name == "verify"}  # given for one kind, google-genai takes it for both
-        self.reflexer_http = http_client(reflexer_key, own_client(of, "Client", options.httpx_client, verify | sync), **way)
+        self.reflexer_http = http_client(reflexer_key, own_client(of, of.Client, options.httpx_client, verify | sync), **way)
         self.reflexer_built = options.httpx_client is None
         self.reflexer_async_built = options.httpx_async_client is None
         self.reflexer_async_http = async_http_client(reflexer_key, options.httpx_async_client, **way) if options.httpx_async_client is not None \

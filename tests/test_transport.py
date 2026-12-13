@@ -1,14 +1,17 @@
 """The transport, offline on the HTTP library's own mock transport; all values made up.
 Run: python -m unittest tests.test_transport
 """
-import asyncio, importlib.metadata, json, os, sys, unittest
+import asyncio, importlib.metadata, json, os, shutil, ssl, subprocess, sys, unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tests", "acceptance")]
 
-import httpx, httpx2
+import certifi, httpx, httpx2
 from google import genai
 import reflexer, reflexer.gemini
+import scratch
+from harness import certs
 from reflexer.transport import setup_http_client
 
 CHAT = "https://api.openai.com/v1/chat/completions"
@@ -343,43 +346,117 @@ class GeminiWithAiohttp(unittest.TestCase):
         self.assertEqual(self.calls_reach(made), ["aiohttp, past reflexer"])
 
 
-class GeminiLibrary(unittest.TestCase):
-    """The HTTP library under Gemini's calls is the one google-genai uses by itself, httpx or httpx2 (its default from its
-    major 3), so what the client gives it fits, and what it raises is what the client catches."""
-    WAYS = [(args, named) for args in ({}, {"timeout": httpx.Timeout(3)}, {"timeout": httpx2.Timeout(3)}, {"trust_env": False}) for named in (None, "httpx", "httpx2", "auto")]
+class GeminiStock(unittest.TestCase):
+    """The HTTP clients under Gemini's calls are as google-genai builds its own: of the library it would pick, httpx or
+    httpx2 (its default from its major 3), so what the client gives them fits and what they raise is what it catches;
+    with its timeout, its redirects and its certificates."""
+    ANSWERS = [of.MockTransport(lambda request, of=of: of.Response(200, json={"modelVersion": "made-up"})) for of in (httpx, httpx2)]
+    GIVEN = [({}, {}), ({"trust_env": False},) * 2, *(each for of, answers in zip((httpx, httpx2), ANSWERS) for each in (  # (client_args, async_client_args)
+        ({"timeout": of.Timeout(3)},) * 2, ({"timeout": of.Timeout(3)}, {}), ({}, {"timeout": of.Timeout(3)}), ({"limits": of.Limits()},) * 2,
+        ({"transport": answers},) * 2, ({"transport": answers}, {}), ({}, {"transport": answers})))]
 
-    def raised(self, make, args, named):
-        """What a call raises, sync and async, with nothing listening at either address."""
-        options = {"base_url": "https://127.0.0.1:9", "client_args": dict(args), "async_client_args": dict(args), "httpx_async_client": None}
-        with mock.patch.dict(os.environ, {"GOOGLE_GENAI_HTTP_CLIENT": named} if named else {}):
-            if not named:
-                os.environ.pop("GOOGLE_GENAI_HTTP_CLIENT", None)
-            client = make(options)
-            found = [type(client._api_client._httpx_client), type(client._api_client._async_httpx_client)]
-            failures = []
+    def outcome(self, make, given, named):
+        """The libraries of its HTTP clients, and what a call ends as, sync and async, with nothing listening at the address."""
+        options = {"base_url": "https://127.0.0.1:9", "client_args": dict(given[0]), "async_client_args": dict(given[1])}
+        ends = []
+        with mock.patch.dict(os.environ, {"GOOGLE_GENAI_HTTP_CLIENT": named}), mock.patch.object(genai._api_client, "has_aiohttp", False):
+            try:
+                client = make(options)
+            except Exception as failure:
+                return type(failure)
             for call in (lambda: client.models.generate_content(model="m", contents="x"),
                          lambda: asyncio.run(client.aio.models.generate_content(model="m", contents="x"))):
                 try:
-                    call()
+                    ends.append(call().model_version)
                 except Exception as failure:
-                    failures.append(type(failure))
-        return [next(kind.__module__.split(".")[0] for kind in each.__mro__ if kind.__module__.startswith("httpx")) for each in found], failures
+                    ends.append(type(failure))
+        return [of.__name__ for each in (client._api_client._httpx_client, client._api_client._async_httpx_client) for of in (httpx, httpx2)
+                if isinstance(each, (of.Client, of.AsyncClient))], ends
 
-    def check(self, make):
-        for args, named in self.WAYS:
-            if any(str(type(value).__module__).startswith("httpx") and named in ("httpx", "httpx2") and named != type(value).__module__.split(".")[0] for value in args.values()):
-                continue  # one library named, an object of the other given: stock fails too
-            with self.subTest(args=args, named=named), mock.patch.object(genai._api_client, "has_aiohttp", False):
-                self.assertEqual(self.raised(make, args, named), self.raised(lambda options: genai.Client(api_key="made-up", http_options=options), args, named))
+    def as_stock(self, make):
+        for given in self.GIVEN:
+            for named in ("", "httpx", "httpx2", "auto"):
+                stock = self.outcome(lambda options: genai.Client(api_key="made-up", http_options=options), given, named)
+                with self.subTest(given=given, named=named):
+                    if isinstance(stock, type) or any(issubclass(end, (TypeError, AttributeError, AssertionError)) for end in stock[1] if isinstance(end, type)):
+                        continue  # objects of one library given to the other's client: stock fails too
+                    self.assertEqual(self.outcome(make, given, named), stock)
 
     def test_reflexers_client_uses_the_library_stock_does(self):
-        self.check(lambda options: reflexer.gemini.Client(api_key="made-up", reflexer_key=KEY, http_options=options))
+        self.as_stock(lambda options: reflexer.gemini.Client(api_key="made-up", reflexer_key=KEY, http_options=options))
 
     def test_the_stock_client_given_reflexers_arguments_uses_the_library_it_would(self):
-        def made(options):
-            given = {name: reflexer.gemini.client_args(KEY, own=options[name]) for name in ("client_args", "async_client_args")}
-            return genai.Client(api_key="made-up", http_options=options | given)
-        self.check(made)
+        self.as_stock(lambda options: genai.Client(api_key="made-up", http_options=options | {
+            name: reflexer.gemini.client_args(KEY, own=options[name]) for name in ("client_args", "async_client_args")}))
+
+    def test_its_timeout_and_redirects_are_stocks(self):
+        """Some of google-genai's calls (its interactions) wait as long as the HTTP client's own timeout."""
+        def kept(client):
+            return [(each.timeout.as_dict(), each.follow_redirects) for each in (client._api_client._httpx_client, client._api_client._async_httpx_client)]
+        for args in ({}, {"timeout": 3}, {"follow_redirects": False}):
+            options = {"client_args": args, "async_client_args": args}
+            stock = kept(genai.Client(api_key="made-up", http_options=options))
+            self.assertEqual(kept(reflexer.gemini.Client(api_key="made-up", reflexer_key=KEY, http_options=options)), stock)
+            ours = reflexer.gemini.client_args(KEY, own=args)
+            self.assertEqual(kept(genai.Client(api_key="made-up", http_options={"client_args": ours, "async_client_args": ours})), stock)
+        ours = {"httpx_client": reflexer.gemini.http_client(KEY), "httpx_async_client": reflexer.gemini.async_http_client(KEY)}
+        self.assertEqual(kept(genai.Client(api_key="made-up", http_options=ours)), kept(genai.Client(api_key="made-up")))
+
+    def test_the_certificates_trusted_are_stocks(self):
+        """SSL_CERT_FILE's and SSL_CERT_DIR's together; with no file named, httpx's calls trust the public ones too."""
+        folder = scratch.folder("certs")
+        self.addCleanup(shutil.rmtree, folder)
+        authority = certs.Certs(folder, ["made-up.example"])
+        by_hash = os.path.join(folder, "by-hash")
+        os.mkdir(by_hash)
+        name = subprocess.run(["openssl", "x509", "-hash", "-noout", "-in", authority.ca], capture_output=True, text=True, check=True).stdout.strip()
+        shutil.copy(authority.ca, os.path.join(by_hash, name + ".0"))
+
+        def trusts(context):
+            """Whether a handshake with the made-up authority's server succeeds, in memory."""
+            here, there = ssl.MemoryBIO(), ssl.MemoryBIO()
+            client = context.wrap_bio(here, there, server_hostname="made-up.example")
+            server = authority.context().wrap_bio(there, here, server_side=True)
+            for _ in range(4):
+                for side in (client, server):
+                    try:
+                        side.do_handshake()
+                    except ssl.SSLWantReadError:
+                        pass
+                    except ssl.SSLError:
+                        return False
+            return True
+        for of in reflexer.gemini.LIBRARIES.values():
+            with mock.patch.dict(os.environ):
+                for variable in ("SSL_CERT_FILE", "SSL_CERT_DIR"):
+                    os.environ.pop(variable, None)
+                self.assertFalse(trusts(reflexer.gemini.trusted(of)))
+                os.environ["SSL_CERT_DIR"] = by_hash
+                self.assertTrue(trusts(reflexer.gemini.trusted(of)))
+                if of is httpx:
+                    self.assertEqual(reflexer.gemini.trusted(of).cert_store_stats(), httpx.create_ssl_context(trust_env=False).cert_store_stats())
+                os.environ["SSL_CERT_FILE"] = certifi.where()
+                self.assertTrue(trusts(reflexer.gemini.trusted(of)))
+
+    def test_certificates_given_for_one_kind_of_call_hold_for_both(self):
+        given = ssl.create_default_context()
+        for options in ({"client_args": {"verify": given}}, {"async_client_args": {"verify": given}}):
+            with mock.patch.object(reflexer.gemini, "trusted", side_effect=AssertionError("the client's own were given")):
+                asyncio.run(self.one_async_call(reflexer.gemini.Client(api_key="made-up", reflexer_key=KEY, http_options=options | {"base_url": "https://127.0.0.1:9"})))
+
+    async def one_async_call(self, client):
+        with self.assertRaises((httpx.ConnectError, httpx2.ConnectError)):
+            await client.aio.models.generate_content(model="m", contents="x")
+
+    def test_it_works_with_one_of_the_two_libraries_installed(self):
+        """google-genai 3 brings httpx2 alone; its major 2, httpx alone."""
+        absent, present = ("httpx2", "httpx") if importlib.metadata.version("google-genai").startswith("2.") else ("httpx", "httpx2")
+        code = (f"import sys; sys.modules['{absent}'] = None\nimport {present} as of, reflexer.gemini\n"
+                "answers = of.MockTransport(lambda request: of.Response(200, json={'modelVersion': request.url.host}, headers={'reflexer-status-origin': 'reflexer'}))\n"
+                f"client = reflexer.gemini.Client(api_key='made-up', reflexer_key='{KEY}', http_options={{'client_args': {{'transport': answers}}}})\n"
+                "print(client.models.generate_content(model='m', contents='x').model_version)")
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(done.stdout.strip(), "api.reflexer.ai", done.stderr[-600:])
 
 
 @unittest.skipIf(tuple(map(int, importlib.metadata.version("google-genai").split(".")[:2])) < CONTINUES_FROM, "google-genai before 2.30 makes one call")

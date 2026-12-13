@@ -24,3 +24,6 @@ export const clients = [
 export const chat = new ChatAnthropic({ model: "frontier-y", clientOptions: { fetch: reflexer.anthropic.fetch(key, options) } });
 export const skipped = chat.invoke("Hi", { headers: { "Reflexer-Skip": "true" } });
 export const onBedrock = bedrock.fetch(key);
+const answer = { id: "chatcmpl-made-up", object: "chat.completion", created: 1, model: "frontier-x", choices: [] };
+export const dryRun = new OpenAI({ reflexerKey: key }).chat.completions.create({ model: "frontier-x", messages: [{ role: "user", content: "Hi" }], replay_response: answer } as any);
+export const dryRunOfGemini = new GoogleGenAI({ reflexerKey: key }).models.generateContent({ model: "frontier-x", contents: "Hi", config: { httpOptions: { extraBody: { replay_response: answer } } } });

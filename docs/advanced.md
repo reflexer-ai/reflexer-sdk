@@ -146,6 +146,8 @@ console.log(reply.choices[0].message.content);
 Hello! How can I help you today?
 ```
 
+In a `.ts` file, cast the argument of `create` to `any`: the types of your provider SDK do not have this field.
+
 Gemini takes the field in the call's `http_options`:
 
 <!-- example: served python -->
@@ -224,7 +226,7 @@ Where each library takes it:
 | OpenAI, Anthropic, Anthropic's Bedrock clients (Python) | `extra_body={"replay_response": answer}` on the call |
 | Gemini (Python) | `config={"http_options": {"extra_body": {"replay_response": answer}}}` |
 | boto3, aiobotocore | the body of an `InvokeModel` call, at its top |
-| OpenAI, Anthropic (TypeScript) | `replay_response: answer` among the call's parameters |
+| OpenAI, Anthropic (TypeScript) | `replay_response: answer` among the call's parameters; in a `.ts` file, cast them to `any` |
 | Gemini (TypeScript) | `config: { httpOptions: { extraBody: { replay_response: answer } } }` |
 | The AWS SDK for JavaScript | the body of an `InvokeModelCommand`, at its top |
 

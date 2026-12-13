@@ -35,14 +35,22 @@ def library(*given):
     return LIBRARIES[next(name for name in named if name in LIBRARIES)]
 
 
-http_client       = setup_http_client(lambda: library().Client(),      GENERATE)
-async_http_client = setup_http_client(lambda: library().AsyncClient(), GENERATE)
+def trusted(of):
+    """The certificates google-genai trusts: SSL_CERT_FILE's and SSL_CERT_DIR's together, and, on httpx with no file named, certifi's."""
+    context = of.create_ssl_context(trust_env=bool(os.environ.get("SSL_CERT_FILE")) or of is LIBRARIES.get("httpx2"))
+    if os.environ.get("SSL_CERT_DIR"):
+        context.load_verify_locations(capath=os.environ["SSL_CERT_DIR"])
+    return context
 
 
-def own_client(kind, given, arguments):
-    """The HTTP client it would have built, by what it takes: `client_args` may hold what only aiohttp takes."""
-    taken = {name: value for name, value in (arguments or {}).items() if name in inspect.signature(kind).parameters}
-    return given or kind(**{"follow_redirects": True} | taken)
+def own_client(of, kind, given=None, arguments=None):
+    """The HTTP client it would have built, by what it takes: `client_args` may hold what only aiohttp takes. Its defaults are google-genai's."""
+    taken = {name: value for name, value in (arguments or {}).items() if name in inspect.signature(getattr(of, kind)).parameters}
+    return given or getattr(of, kind)(**{"follow_redirects": True, "timeout": None} | ({} if "verify" in taken else {"verify": trusted(of)}) | taken)
+
+
+http_client       = setup_http_client(lambda: own_client(library(), "Client"),      GENERATE)
+async_http_client = setup_http_client(lambda: own_client(library(), "AsyncClient"), GENERATE)
 
 
 ABOVE = ("event_hooks", "auth", "params", "headers", "cookies", "timeout", "follow_redirects", "max_redirects", "base_url")  # what the outer client acts on
@@ -60,8 +68,8 @@ def client_args(key, own=None, base=BASE, sample=1.0, namespace=None, answer=Tru
     own, one = own or {}, Reflexer(key, GENERATE, base, sample, namespace=namespace, answer=answer, store=store, pass_through=pass_through, timeout_ms=timeout_ms)
     below = {name: value for name, value in own.items() if name not in ABOVE}
     above = {name: value for name, value in own.items() if name in ABOVE}
-    return {"follow_redirects": True, "limits": library(*own.values()).Limits()} | above | {
-        "transport": Both(library_of, lambda of: Through(one, own_client(of.Client, None, below)), lambda of: Through(one, own_client(of.AsyncClient, None, below)))}
+    return {"follow_redirects": True, "timeout": None, "limits": library(*own.values()).Limits()} | above | {
+        "transport": Both(library_of, lambda of: Through(one, own_client(of, "Client", None, below)), lambda of: Through(one, own_client(of, "AsyncClient", None, below)))}
 
 
 class Client(genai.Client):
@@ -70,12 +78,14 @@ class Client(genai.Client):
         options = genai.types.HttpOptions.model_validate(http_options or {})
         way = dict(base=reflexer_base, sample=sample, namespace=reflexer_namespace, answer=reflexer_answer,
                  store=reflexer_store, pass_through=reflexer_pass_through, timeout_ms=reflexer_timeout_ms)
-        of = library(options.httpx_client, options.httpx_async_client, *(options.client_args or {}).values(), *(options.async_client_args or {}).values())
-        self.reflexer_http = http_client(reflexer_key, own_client(of.Client, options.httpx_client, options.client_args), **way)
+        sync, unsync = options.client_args or {}, options.async_client_args or {}
+        of = library(options.httpx_client, options.httpx_async_client, *sync.values(), *unsync.values())
+        verify = {name: value for name, value in (sync or unsync).items() if name == "verify"}  # given for one kind, google-genai takes it for both
+        self.reflexer_http = http_client(reflexer_key, own_client(of, "Client", options.httpx_client, verify | sync), **way)
         self.reflexer_built = options.httpx_client is None
         self.reflexer_async_built = options.httpx_async_client is None
         self.reflexer_async_http = async_http_client(reflexer_key, options.httpx_async_client, **way) if options.httpx_async_client is not None \
-            else of.AsyncClient(**client_args(reflexer_key, options.async_client_args, **way))  # one for each event loop, as stock's own
+            else of.AsyncClient(**client_args(reflexer_key, verify | unsync, **way))  # one for each event loop, as stock's own
         super().__init__(http_options=options.model_copy(update={
             "httpx_client": self.reflexer_http, "httpx_async_client": self.reflexer_async_http,
         }), **config)

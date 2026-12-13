@@ -591,6 +591,18 @@ describe("Majors", () => {
     assert.deepEqual(own.seen, []);
   });
 
+  test("google-genai's calls that name no version and are not for reflexer go to Google as stock's", async () => {
+    const answered = async (/** @type {any} */ Class, /** @type {any} */ extra) => {
+      const own = check.mock((/** @type {URL} */ url) => new Response(JSON.stringify({ id: "made-up", status: "completed", url: String(url) }), { headers: { "content-type": "application/json" } }));
+      const client = new Class({ apiKey: "made-up", ...extra, httpOptions: { fetch: own.fetch } });
+      const created = await client.interactions.create({ model: "m", input: "x" });
+      return [created.id, own.seen.map(({ url, headers }) => [String(url), [...headers.keys()].filter((name) => name.startsWith("reflexer"))])];
+    };
+    const [id, sent] = await answered(sdk.gemini.GoogleGenAI, { reflexerKey: key });
+    assert.equal(sent.length, 1);
+    assert.deepEqual([id, sent], await answered(check.stock.GoogleGenAI, {}));
+  });
+
   test("an untested major of openai or Anthropic throws at import", async () => {
     for (const [file, majors] of [["openai.js", 'name: "openai", majors: [7]'], ["anthropic.js", 'name: "@anthropic-ai/sdk", majors: [1]']]) {
       await check.planted("index.js", majors, majors.replace(/\[[\d, ]+\]/, "[0]"), async (faulty) => {

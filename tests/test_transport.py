@@ -1,7 +1,7 @@
 """The transport, offline on the HTTP library's own mock transport; all values made up.
 Run: python -m unittest tests.test_transport
 """
-import asyncio, importlib.metadata, json, os, shutil, ssl, subprocess, sys, unittest
+import asyncio, contextlib, importlib.metadata, json, os, shutil, ssl, subprocess, sys, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -433,20 +433,39 @@ class GeminiStock(unittest.TestCase):
                 self.assertFalse(trusts(reflexer.gemini.trusted(of)))
                 os.environ["SSL_CERT_DIR"] = by_hash
                 self.assertTrue(trusts(reflexer.gemini.trusted(of)))
-                if of is httpx:
+                if of is httpx or importlib.metadata.version("google-genai").startswith("2."):
                     self.assertEqual(reflexer.gemini.trusted(of).cert_store_stats(), httpx.create_ssl_context(trust_env=False).cert_store_stats())
                 os.environ["SSL_CERT_FILE"] = certifi.where()
                 self.assertTrue(trusts(reflexer.gemini.trusted(of)))
 
-    def test_certificates_given_for_one_kind_of_call_hold_for_both(self):
-        given = ssl.create_default_context()
-        for options in ({"client_args": {"verify": given}}, {"async_client_args": {"verify": given}}):
-            with mock.patch.object(reflexer.gemini, "trusted", side_effect=AssertionError("the client's own were given")):
-                asyncio.run(self.one_async_call(reflexer.gemini.Client(api_key="made-up", reflexer_key=KEY, http_options=options | {"base_url": "https://127.0.0.1:9"})))
+    def verified(self, http_options):
+        """The certificates the connections of a sync and of an async call check with."""
+        found = []
 
-    async def one_async_call(self, client):
-        with self.assertRaises((httpx.ConnectError, httpx2.ConnectError)):
-            await client.aio.models.generate_content(model="m", contents="x")
+        def spied(stock):
+            def init(self, *args, verify=True, **more):
+                found.append(verify)
+                stock(self, *args, verify=verify, **more)
+            return init
+        with contextlib.ExitStack() as held:
+            for kind in (httpx.HTTPTransport, httpx.AsyncHTTPTransport, httpx2.HTTPTransport, httpx2.AsyncHTTPTransport):
+                held.enter_context(mock.patch.object(kind, "__init__", spied(kind.__init__)))
+            client = reflexer.gemini.Client(api_key="made-up", reflexer_key=KEY, http_options=http_options | {"base_url": "https://127.0.0.1:9"})
+            for call in (lambda: client.models.generate_content(model="m", contents="x"), lambda: asyncio.run(client.aio.models.generate_content(model="m", contents="x"))):
+                with self.assertRaises((httpx.ConnectError, httpx2.ConnectError)):
+                    call()
+        return found
+
+    def test_its_calls_check_with_those_certificates(self):
+        with mock.patch.object(reflexer.gemini, "trusted", return_value=ssl.create_default_context()) as trusted:
+            self.assertEqual(self.verified({}), [trusted.return_value] * 2)
+
+    def test_certificates_given_for_one_kind_of_call_hold_for_both_and_aiohttps_for_async_ones(self):
+        given, own = ssl.create_default_context(), ssl.create_default_context()
+        with mock.patch.object(reflexer.gemini, "trusted", return_value=own):
+            self.assertEqual(self.verified({"client_args": {"verify": given}}), [given, given])
+            self.assertEqual(self.verified({"async_client_args": {"verify": given}}), [given, given])
+            self.assertEqual(self.verified({"async_client_args": {"ssl": given}}), [own, given])
 
     def test_it_works_with_one_of_the_two_libraries_installed(self):
         """google-genai 3 brings httpx2 alone; its major 2, httpx alone."""

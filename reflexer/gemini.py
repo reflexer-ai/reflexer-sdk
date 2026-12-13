@@ -42,7 +42,9 @@ def library(*given):
 
 
 def trusted(of):
-    """The certificates google-genai trusts: SSL_CERT_FILE's and SSL_CERT_DIR's together, and, on httpx with no file named, certifi's."""
+    """The certificates google-genai trusts: SSL_CERT_FILE's and SSL_CERT_DIR's together, and, on httpx (before 3.0, on
+    either) with no file named, certifi's."""
+    of = of if RELEASE >= [3, 0] else LIBRARIES["httpx"]
     context = of.create_ssl_context(trust_env=bool(os.environ.get("SSL_CERT_FILE")) or of is LIBRARIES.get("httpx2"))
     if os.environ.get("SSL_CERT_DIR"):
         context.load_verify_locations(capath=os.environ["SSL_CERT_DIR"])
@@ -50,8 +52,10 @@ def trusted(of):
 
 
 def own_client(of, kind, given=None, arguments=None):
-    """The HTTP client it would have built, by what it takes: `client_args` may hold what only aiohttp takes. Its defaults are google-genai's."""
-    taken = {name: value for name, value in (arguments or {}).items() if name in inspect.signature(kind).parameters}
+    """The HTTP client it would have built, by what it takes: `client_args` may hold what only aiohttp takes,
+    whose `ssl` is their `verify`. Its defaults are google-genai's."""
+    arguments = arguments or {}
+    taken = {name: value for name, value in arguments.items() if name in inspect.signature(kind).parameters} | ({"verify": arguments["ssl"]} if "ssl" in arguments else {})
     return given or kind(**DEFAULTS | ({} if "verify" in taken else {"verify": trusted(of)}) | taken)
 
 

@@ -540,6 +540,29 @@ describe("The client's own timeout at reflexer", () => {
     assert.equal(failure.name, "TimeoutError");
     assert.deepEqual(seen, []);
   });
+
+  test("a call of the OpenAI SDK, LangChain's too, whose own signal timed out is over for its caller: nothing more is sent", async () => {
+    const options = { apiKey: "made-up", maxRetries: 0 };
+    const signal = () => ({ signal: AbortSignal.timeout(TIMEOUT) });
+    const azure = { azureOpenAIApiKey: "made-up", azureOpenAIApiInstanceName: "made-up", azureOpenAIApiDeploymentName: "made-up", azureOpenAIApiVersion: "2024-10-21", maxRetries: 0 };
+    for (const [name, call] of /** @type {[string, (fetch: any) => Promise<unknown>][]} */ ([
+      ["stock", (fetch) => new check.stock.OpenAI({ ...options, fetch: index.openai.fetch(key, { fetch }) }).chat.completions.create({ model: "m", messages: [] }, signal())],
+      ["reflexer's", (fetch) => new sdk.openai.OpenAI({ ...options, reflexerKey: key, fetch }).chat.completions.create({ model: "m", messages: [] }, signal())],
+      ["LangChain's", (fetch) => new check.stock.ChatOpenAI({ ...options, model: "m", configuration: { fetch: index.openai.fetch(key, { fetch }) } }).invoke("x", signal())],
+      ["LangChain's, Azure", (fetch) => new check.stock.AzureChatOpenAI({ ...azure, configuration: { fetch: index.azure.fetch(key, { fetch }) } }).invoke("x", signal())],
+    ])) {
+      /** @type {string[]} */
+      const seen = [];
+      const own = async (/** @type {string} */ url, /** @type {any} */ init) => {
+        init.signal?.throwIfAborted(); // as `fetch` does, with nothing sent
+        seen.push(new URL(url).host);
+        return new URL(url).host === check.REFLEXER ? check.stalled(init.signal) : check.served(new URL(url));
+      };
+      await assert.rejects(call(own), /abort/i, name);
+      await new Promise((done) => setTimeout(done, TIMEOUT)); // time for a call past the error
+      assert.deepEqual(seen, [check.REFLEXER], name);
+    }
+  });
 });
 
 describe("Real sockets", () => {
@@ -602,7 +625,7 @@ describe("Majors", () => {
   test("an untested major throws on the stock class given reflexer's fetch too, and on the one line, never misroutes", async () => {
     for (const [name, majors] of [["openai", 'name: "openai", majors: [7]'], ["anthropic", 'name: "@anthropic-ai/sdk", majors: [1]'], ["gemini", 'name: "@google/genai", majors: [2]']]) {
       await check.planted("index.js", majors, majors.replace(/\[\d+\]/, "[0]"), async (faulty) => {
-        for (const [line, call] of check.sdkCalls(faulty).filter(([line]) => line === `${name}, by fetch` || (name === "gemini" && line === name))) {
+        for (const [line, call] of check.sdkCalls(faulty).filter(([line]) => line.endsWith(`${name}, by fetch`) || (name === "openai" && line === "langchain azure, by fetch") || (name === "gemini" && line === name))) {
           const own = check.mock(check.served);
           await assert.rejects(call(own.fetch, {}), (/** @type {any} */ failure) => /tested on/.test(`${failure} ${failure.cause}`), line);
           assert.deepEqual(own.seen, [], line);

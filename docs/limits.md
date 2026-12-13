@@ -22,7 +22,7 @@ This page is for cases where reflexer does less than the library pages say. Each
 |---|---|---|
 | openai (TypeScript) with X.509 workload identity | It accepts no custom `fetch`, so its calls cannot go through reflexer | Use a key |
 | `@google/genai` before 2.23.0 | It accepts no `fetch`: its calls go to Gemini, never to reflexer | Upgrade to 2.29.0 or later |
-| LangChain's `ChatAnthropic` (Python and LangChain.js), `@langchain/google-genai` | Their calls cannot go through reflexer | Use the provider's client, or another LangChain model class |
+| LangChain's `ChatAnthropic` (Python, and `@langchain/anthropic` before 1.6.1), `@langchain/google-genai` | Their calls cannot go through reflexer | Use the provider's client, or another LangChain model class |
 | LangChain's own classes given an HTTP client | They do not ask a stream for its usage and price | Pass `stream_usage=True` |
 | LangChain's TCP keepalive (`http_socket_options`) | Reflexer's classes do not apply it | Set it on your own HTTP client, and pass that client as `http_client` |
 | LangChain's `dumpd`, then `loads` | The result is LangChain's own class, without reflexer | Make the model again with reflexer's class |

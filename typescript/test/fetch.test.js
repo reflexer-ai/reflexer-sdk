@@ -626,11 +626,11 @@ describe("Majors", () => {
     assert.deepEqual(own.seen, []);
   });
 
-  test("LangChain's ChatAnthropic, on the Anthropic SDK's major 0, throws on reflexer's fetch, never misroutes", async () => {
+  test("a call of the Anthropic SDK's major 0, as LangChain's ChatAnthropic made before 1.6.1, throws on reflexer's fetch, and nothing is sent", async () => {
     const own = check.mock(check.served);
-    const chat = new check.stock.ChatAnthropic({ model: "m", apiKey: "made-up", maxRetries: 0,
-      clientOptions: { fetch: index.anthropic.fetch(key, { fetch: own.fetch }) } });
-    await assert.rejects(chat.invoke("x"), (/** @type {any} */ failure) => /tested on @anthropic-ai\/sdk 1/.test(`${failure} ${failure.cause}`));
+    const call = index.anthropic.fetch(key, { fetch: own.fetch })("https://api.anthropic.com/v1/messages",
+      { method: "POST", body: "{}", headers: { "user-agent": "Anthropic/JS 0.129.0" } });
+    await assert.rejects(call, /tested on @anthropic-ai\/sdk 1/);
     assert.deepEqual(own.seen, []);
   });
 

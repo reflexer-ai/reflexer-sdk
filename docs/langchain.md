@@ -1,8 +1,8 @@
 # reflexer with LangChain
 
-Send the calls of LangChain's OpenAI and Gemini chat models (Python), and of its OpenAI models (LangChain.js), through reflexer. For Bedrock, see [Bedrock](bedrock.md#langchain-aws-pydantic-ai-strands).
+Send the calls of LangChain's OpenAI and Gemini chat models (Python), and of its OpenAI and Anthropic models (LangChain.js), through reflexer. For Bedrock, see [Bedrock](bedrock.md#langchain-aws-pydantic-ai-strands).
 
-**Before you begin:** you need `langchain-openai` 1 or `langchain-google-genai` 4 (Python), or `@langchain/openai` (LangChain.js, Node 22+), and the environment variable `REFLEXER_KEY` set to the reflexer key you got at onboarding. The examples are plain JavaScript: in a `.ts` file, write the key as `process.env.REFLEXER_KEY!`.
+**Before you begin:** you need `langchain-openai` 1 or `langchain-google-genai` 4 (Python), or `@langchain/openai`, or `@langchain/anthropic` from 1.6.1 (LangChain.js, Node 22+), and the environment variable `REFLEXER_KEY` set to the reflexer key you got at onboarding. The examples are plain JavaScript: in a `.ts` file, write the key as `process.env.REFLEXER_KEY!`.
 
 ## 1. Install
 
@@ -84,7 +84,21 @@ LangChain.js: give the model reflexer's `fetch`.
 Hello! How can I help you today?
 ```
 
-Change `AzureChatOpenAI` the same way, with `reflexer.azure.fetch`.
+Change `AzureChatOpenAI` the same way, with `reflexer.azure.fetch`. `ChatAnthropic` takes the `fetch` in its `clientOptions`:
+
+<!-- example: served js -->
+```diff
+  import { ChatAnthropic } from "@langchain/anthropic";
++ import * as reflexer from "@reflexer-ai/sdk";
+
+- const chat = new ChatAnthropic({ model: "frontier-y" });
++ const chat = new ChatAnthropic({ model: "frontier-y", clientOptions: { fetch: reflexer.anthropic.fetch(process.env.REFLEXER_KEY) } });
+  console.log((await chat.invoke("Hi")).content);
+```
+
+```text
+Hello! How can I help you today?
+```
 
 ## 3. Verify
 
@@ -125,7 +139,7 @@ frontier-x-reflexer
 - **Which calls:** the SDK sends to reflexer only the calls that return a model's message. The SDK sends all other calls, and all calls to `http`, `localhost` or a private IP, to the address your code gave them, as before.
 - **What leaves your machine:** the SDK sends the call to reflexer, with your provider key. When reflexer does not answer the call itself, reflexer uses this key to forward the call to your provider. Only reflexer receives your reflexer key.
 - **Gemini, no timeout by default:** google-genai sets no timeout, so no timeout of yours limits how long a call waits for reflexer. Give `ChatGoogleGenerativeAI` a `timeout=`.
-- **Not covered:** the calls of `ChatAnthropic` (Python and LangChain.js) and `@langchain/google-genai` cannot go through reflexer: [Known limits](limits.md).
+- **Not covered:** the calls of `ChatAnthropic` (Python, and `@langchain/anthropic` before 1.6.1) and `@langchain/google-genai` cannot go through reflexer: [Known limits](limits.md).
 - **What stays the same:** your arguments, the answer's types and fields, errors and streams. If you remove the line, your code works as before.
 
 Every case, with what to do: [When reflexer fails](when-reflexer-fails.md). Every limit: [Known limits](limits.md).
@@ -133,13 +147,13 @@ Every case, with what to do: [When reflexer fails](when-reflexer-fails.md). Ever
 ## Options
 
 - `sample=0.01` (LangChain.js: `{ sample: 0.01 }` in the `fetch`'s options): the SDK sends that share of the calls to reflexer, and the other calls directly to your provider.
-- `chat.invoke("Hi", extra_headers={"Reflexer-Skip": "true"})` (Gemini: `http_options={"headers": {"Reflexer-Skip": "true"}}`; LangChain.js: `invoke("Hi", { options: { headers: { "Reflexer-Skip": "true" } } })`): the SDK sends that call directly to your provider.
+- `chat.invoke("Hi", extra_headers={"Reflexer-Skip": "true"})` (Gemini: `http_options={"headers": {"Reflexer-Skip": "true"}}`; LangChain.js: `invoke("Hi", { options: { headers: { "Reflexer-Skip": "true" } } })`, or on `ChatAnthropic` `invoke("Hi", { headers: { "Reflexer-Skip": "true" } })`): the SDK sends that call directly to your provider.
 - `reflexer_base=` (LangChain.js `{ base }`): reflexer's address, if reflexer gave you another one.
 
 All options: [Advanced](advanced.md).
 
 ## Supported versions
 
-`langchain-openai` 1 and `langchain-google-genai` 4 on Python 3.10+. With another major version, the SDK raises an error at import. LangChain.js on `openai` 7, Node 22+: the SDK checks the versions at the first call.
+`langchain-openai` 1 and `langchain-google-genai` 4 on Python 3.10+. With another major version, the SDK raises an error at import. LangChain.js on `openai` 7 and `@anthropic-ai/sdk` 1, Node 22+: the SDK checks the versions at the first call.
 
 Next: [When reflexer fails](when-reflexer-fails.md) · [Advanced](advanced.md) · [Reference](reference.md)

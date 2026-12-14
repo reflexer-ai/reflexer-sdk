@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { describe, test } from "node:test";
+import { VERSION } from "@anthropic-ai/sdk/version";
 import * as check from "./checks.js";
 
 const sdk = await check.load();
@@ -429,12 +430,60 @@ describe("The client's own timeout at reflexer", () => {
     assert.deepEqual(seen, [check.REFLEXER, "api.anthropic.com"]);
   });
 
-  test("the Anthropic class: a streamed call goes to Anthropic too, its caller still waiting", async (t) => {
+  const EVENTS = [{ type: "message_start", message: { id: "made-up", type: "message", role: "assistant", model: "m", content: [], usage: { input_tokens: 1, output_tokens: 1 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }, { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hi" } },
+    { type: "content_block_stop", index: 0 }, { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } }, { type: "message_stop" }];
+  const TIMES_EACH = Number(VERSION.split(".")[1]) >= 18; // the SDK times each call of a middleware's `next`, and leaves the request's signal live
+  for (const [form, read] of /** @type {[string, (client: any) => Promise<string>][]} */ ([
+    ["create", async (client) => {
+      let text = "";
+      for await (const event of await client.messages.create({ model: "m", max_tokens: 1, messages: [], stream: true })) text += event.delta?.text ?? "";
+      return text;
+    }],
+    ["stream", async (client) => (await client.messages.stream({ model: "m", max_tokens: 1, messages: [] }).finalMessage()).content[0].text],
+  ])) {
+    test(`the Anthropic class, a streamed call (${form}): after its timeout at reflexer it is read whole from Anthropic, by the same attempt from 1.18.0, by the SDK's retry before`, async (t) => {
+      t.mock.method(console, "warn", () => {});
+      for (const maxRetries of [0, 1]) {
+        const seen = /** @type {string[]} */ ([]);
+        const fetch = async (/** @type {any} */ input, /** @type {any} */ init = {}) => {
+          init.signal?.throwIfAborted();
+          seen.push(new URL(input).host);
+          if (new URL(input).host === check.REFLEXER) return check.stalled(init.signal);
+          return new Response(EVENTS.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+        };
+        const client = new sdk.anthropic.Anthropic({ apiKey: "made-up", reflexerKey: key, fetch, timeout: TIMEOUT, maxRetries });
+        const found = await read(client).catch((failure) => failure.constructor.name);
+        const answered = TIMES_EACH || maxRetries > 0;
+        assert.equal(found, answered ? "Hi" : "APIConnectionTimeoutError"); // never an empty stream, nor a call sent that nobody reads
+        assert.deepEqual(seen, answered ? [check.REFLEXER, "api.anthropic.com"] : [check.REFLEXER]);
+      }
+    });
+  }
+
+  test("the Anthropic class: a client's `fetch` that throws one and the same error does not make a later call go twice", async (t) => {
     t.mock.method(console, "warn", () => {});
-    const { fetch, seen } = stalledOwn();
+    const same = new Error("made up");
+    let seen = /** @type {string[]} */ ([]), down = false;
+    const fetch = async (/** @type {any} */ input, /** @type {any} */ init = {}) => {
+      if (init.signal?.aborted) throw same;
+      seen.push(new URL(input).host);
+      if (down) throw same;
+      return check.stalled(init.signal).catch(() => { throw same; });
+    };
     const client = new sdk.anthropic.Anthropic({ apiKey: "made-up", reflexerKey: key, fetch, timeout: TIMEOUT, maxRetries: 0 });
-    await client.messages.create({ model: "m", max_tokens: 1, messages: [], stream: true });
-    assert.deepEqual(seen, [check.REFLEXER, "api.anthropic.com"]);
+    await assert.rejects(client.messages.create({ model: "m", max_tokens: 1, messages: [], stream: true }));
+    [seen, down] = [[], true];
+    await assert.rejects(ask(client)); // straight, as reflexer has just failed; and it fails at once, by no timeout
+    assert.deepEqual(seen, ["api.anthropic.com"]);
+  });
+
+  test("the Anthropic class: a request of the SDK's with no signal, as one for a token, goes as it came", async () => {
+    const client = new sdk.anthropic.Anthropic({ apiKey: "made-up", reflexerKey: key });
+    const request = { url: "https://api.anthropic.com/v1/oauth/token", headers: new Headers() };
+    assert.equal(await client.middleware.at(-1)(request, async (/** @type {any} */ given) => given, undefined), request);
+    const failure = new Error("made up");
+    await assert.rejects(client.middleware.at(-1)(request, async () => { throw failure; }, undefined), failure);
   });
 
   test("the Anthropic class: the call to Anthropic has the client's timeout again, up to twice the timeout in all", async (t) => {
@@ -493,24 +542,25 @@ describe("The client's own timeout at reflexer", () => {
     assert.ok(took < 2 * TIMEOUT - 20, `took ${took}ms`);
   });
 
-  test("the Anthropic class, a known limit: after the timeout, a stream's `controller.abort()` does not stop the call to Anthropic; the client's signal does", async (t) => {
+  test("the Anthropic class: after the timeout, a stream's `controller.abort()` and the client's signal each stop the call to Anthropic", { skip: !TIMES_EACH }, async (t) => {
     t.mock.method(console, "warn", () => {});
-    const legs = /** @type {AbortSignal[]} */ ([]);
-    const fetch = async (/** @type {any} */ input, /** @type {any} */ init = {}) => {
-      init.signal?.throwIfAborted();
-      legs.push(init.signal);
-      if (new URL(input).host === check.REFLEXER) return check.stalled(init.signal);
-      const body = new ReadableStream({ start: (stream) => init.signal.addEventListener("abort", () => stream.error(init.signal.reason)) }); // an answer that never ends
-      return new Response(body, { headers: { "content-type": "text/event-stream" } });
-    };
-    const client = new sdk.anthropic.Anthropic({ apiKey: "made-up", reflexerKey: key, fetch, timeout: TIMEOUT, maxRetries: 0 });
-    const cancel = new AbortController();
-    const stream = await client.messages.create({ model: "m", max_tokens: 1, messages: [], stream: true }, { signal: cancel.signal });
-    assert.equal(legs.length, 2);
-    stream.controller.abort();
-    assert.equal(legs[1].aborted, false, "the stream's own controller reached the call to Anthropic");
-    cancel.abort();
-    assert.equal(legs[1].aborted, true, "the client's own signal did not reach the call to Anthropic");
+    for (const ended of ["controller", "signal"]) {
+      const legs = /** @type {AbortSignal[]} */ ([]);
+      const fetch = async (/** @type {any} */ input, /** @type {any} */ init = {}) => {
+        init.signal?.throwIfAborted();
+        legs.push(init.signal);
+        if (new URL(input).host === check.REFLEXER) return check.stalled(init.signal);
+        const body = new ReadableStream({ start: (stream) => init.signal.addEventListener("abort", () => stream.error(init.signal.reason)) }); // an answer that never ends
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      };
+      const client = new sdk.anthropic.Anthropic({ apiKey: "made-up", reflexerKey: key, fetch, timeout: TIMEOUT, maxRetries: 0 });
+      const cancel = new AbortController();
+      const stream = await client.messages.create({ model: "m", max_tokens: 1, messages: [], stream: true }, { signal: cancel.signal });
+      assert.equal(legs.length, 2);
+      assert.equal(legs[1].aborted, false);
+      (ended === "controller" ? stream.controller : cancel).abort();
+      assert.equal(legs[1].aborted, true, ended);
+    }
   });
 
   test("the Anthropic class keeps the client's own middleware, and a copy holds ours once", () => {

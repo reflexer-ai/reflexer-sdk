@@ -26,7 +26,7 @@ ALLOWED = {  # what each file may import: the standard library, and the provider
     "wires.py": set(),  # data only
     "openai.py": {"openai"},
     "anthropic.py": {"anthropic"},
-    "gemini.py": {"httpx", "httpx2", "inspect", "google.genai"},
+    "gemini.py": {"httpx", "httpx2", "inspect", "os", "google.genai"},
     "langchain_openai.py": {"langchain_openai", "openai", "os.environ"},  # os.environ: LangChain's own proxy variable, read as LangChain does
     "langchain_gemini.py": {"langchain_google_genai"},
     "bedrock.py": {"copy", "inspect", "re"},  # Bedrock's wire and what its lines share: the standard library only
@@ -434,7 +434,7 @@ class Gates(unittest.TestCase):
         self.assertEqual(zizmor(), 0)
 
     def test_the_majors_check_reads_every_provider_file(self):
-        self.assertEqual(majors.tested(ROOT), {"openai": [3], "anthropic": [2], "google-genai": [2], "langchain-openai": [1],
+        self.assertEqual(majors.tested(ROOT), {"openai": [3], "anthropic": [2], "google-genai": [2, 3], "langchain-openai": [1],
                                                "langchain-google-genai": [4], "boto3": [1], "aiobotocore": [3], "litellm": [1]})
 
     def test_every_promise_is_held_and_can_fail(self):

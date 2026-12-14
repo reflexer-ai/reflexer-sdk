@@ -61,6 +61,7 @@ frontier-x-reflexer
 - **Key refused:** if reflexer refuses your reflexer key, your provider SDK raises its authentication error, and the SDK does not send the call to your provider. If your reflexer key was revoked less than one day ago, the SDK still sends your calls directly to your provider, and logs a warning.
 - **Which calls:** the SDK sends to reflexer only the calls that return a model's message. The SDK sends all other calls, and all calls to `http`, `localhost` or a private IP, to the address your code gave them, as before.
 - **What leaves your machine:** the SDK sends the call to reflexer, with your provider key. When reflexer does not answer the call itself, reflexer uses this key to forward the call to your provider. Only reflexer receives your reflexer key.
+- **Gemini, API version:** on version 3 of google-genai, your Gemini calls can use Gemini's `v1` API. Today reflexer answers only `v1beta` calls: it forwards a `v1` call to Gemini. So that reflexer can answer your calls, give `reflexer.gemini.Client` an `http_options={"api_version": "v1beta"}`.
 - **Gemini, no timeout by default:** google-genai sets no timeout, so no timeout of yours limits how long a call waits for reflexer. Give `reflexer.gemini.Client` the argument `http_options={"timeout": 60_000}` (milliseconds).
 - **What stays the same:** your arguments, the answer's types and fields, errors and streams. If you remove the line, your code works as before.
 
@@ -75,6 +76,6 @@ All options: [Advanced](advanced.md).
 
 ## Supported versions
 
-Pydantic AI 2 on Python 3.10+, with `openai` 3, `anthropic` 2 and `google-genai` 2.
+Pydantic AI 2 on Python 3.10+, with `openai` 3, `anthropic` 2 and `google-genai` 2 or 3.
 
 Next: [When reflexer fails](when-reflexer-fails.md) · [Advanced](advanced.md) · [Reference](reference.md)

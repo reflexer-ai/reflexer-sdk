@@ -21,6 +21,7 @@ This page is for cases where reflexer does less than the library pages say. Each
 | Case | What happens | What you can do |
 |---|---|---|
 | openai (TypeScript) with X.509 workload identity | It accepts no custom `fetch`, so its calls cannot go through reflexer | Use a key |
+| Gemini's `v1` API, the default of `google-genai` 3 and `@google/genai` 3 | Reflexer forwards these calls to Gemini, and answers none of them itself | Choose `v1beta`: `http_options={"api_version": "v1beta"}` (TypeScript `httpOptions: { apiVersion: "v1beta" }`), or the environment variable `GOOGLE_GENAI_API_VERSION=v1beta` |
 | `@google/genai` before 2.23.0 | It accepts no `fetch`: its calls go to Gemini, never to reflexer | Upgrade to 2.29.0 or later |
 | LangChain's `ChatAnthropic` (Python, and `@langchain/anthropic` before 1.6.1), `@langchain/openai` before 1.5.9, `@langchain/google-genai` | Their calls cannot go through reflexer | Use the provider's client, or another LangChain model class |
 | LangChain.js, when your timeout expires during the call to reflexer | That try fails. LangChain.js waits before each retry, so a retry can go to reflexer again | Set `headersTimeout` lower than your timeout ([LangChain](langchain.md#behavior)) |

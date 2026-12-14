@@ -2,7 +2,7 @@
 
 Send your Gemini calls through reflexer, in Python or TypeScript: change one import and one line.
 
-**Before you begin:** you need `google-genai` 2 (Python) or `@google/genai` 2 from 2.29.0 (TypeScript), and the environment variable `REFLEXER_KEY` set to the reflexer key you got at onboarding. The examples are plain JavaScript: in a `.ts` file, write the key as `process.env.REFLEXER_KEY!`.
+**Before you begin:** you need `google-genai` 2 or 3 (Python), or `@google/genai` 2 from 2.29.0, or 3 (TypeScript), and the environment variable `REFLEXER_KEY` set to the reflexer key you got at onboarding. The examples are plain JavaScript: in a `.ts` file, write the key as `process.env.REFLEXER_KEY!`.
 
 ## 1. Install
 
@@ -95,6 +95,7 @@ A reply from reflexer has a `model_version` (TypeScript `modelVersion`) that end
 - **Key refused:** if reflexer refuses your reflexer key, your provider SDK raises its authentication error, and the SDK does not send the call to Gemini. If your reflexer key was revoked less than one day ago, the SDK still sends your calls directly to Gemini, and logs a warning.
 - **Which calls:** the SDK sends to reflexer only the calls that return a model's message. The SDK sends all other calls, and all calls to `http`, `localhost` or a private IP, to the address your code gave them, as before.
 - **What leaves your machine:** the SDK sends the call to reflexer, with your Gemini key. When reflexer does not answer the call itself, reflexer uses this key to forward the call to Gemini. Only reflexer receives your reflexer key.
+- **API version:** version 3 of Google's library calls Gemini's `v1` API by default, where version 2 calls `v1beta`. Today reflexer answers only `v1beta` calls: it forwards a `v1` call to Gemini. So that reflexer can answer your calls on version 3, choose `v1beta`: `http_options={"api_version": "v1beta"}` (TypeScript `httpOptions: { apiVersion: "v1beta" }`), or the environment variable `GOOGLE_GENAI_API_VERSION=v1beta`.
 - **No timeout by default, Python:** google-genai sets no timeout, so no timeout of yours limits how long a call waits for reflexer. Set one in `http_options={"timeout": 60_000}` (milliseconds).
 - **What stays the same:** your arguments, the answer's types and fields, errors and streams. If you remove the line, your code works as before.
 
@@ -111,6 +112,6 @@ All options: [Advanced](advanced.md).
 
 ## Supported versions
 
-`google-genai` 2 on Python 3.10+, `@google/genai` 2 from 2.29.0 on Node 20.3+. With another release, the SDK raises an error before any call. `@google/genai` before 2.23.0 does not accept a `fetch`, so the SDK cannot send its calls to reflexer: they go directly to Gemini.
+`google-genai` 2 or 3 on Python 3.10+, `@google/genai` 2 from 2.29.0, or 3, on Node 20.3+. With another release, the SDK raises an error before any call. `@google/genai` before 2.23.0 does not accept a `fetch`, so the SDK cannot send its calls to reflexer: they go directly to Gemini.
 
 Next: [When reflexer fails](when-reflexer-fails.md) · [Advanced](advanced.md) · [Reference](reference.md)

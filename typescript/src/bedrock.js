@@ -19,7 +19,7 @@ const call = new AsyncLocalStorage(); // a call's own, set around it by our midd
  * and how their calls name it. AWS JS's calls name the release before its own; AnthropicBedrock's, the SDK it is built on.
  */
 export const LIBRARIES = [
-  { name: "@aws-sdk/client-bedrock-runtime", majors: [3], floor: "3.1160.0", label: /\bapi\/bedrock-runtime#([0-9.]+)/ },
+  { name: "@aws-sdk/client-bedrock-runtime", majors: [3], floor: "3.1160.0", says: "3.1159.0", label: /\bapi\/bedrock-runtime#([0-9.]+)/ },
   { name: "@ai-sdk/amazon-bedrock", majors: [5], floor: "5.0.132", label: /\bai-sdk-amazon-bedrock\/([0-9.]+)/ },
   { name: "@anthropic-ai/sdk", majors: [1], floor: "1.0.0", label: /\bAnthropicBedrock\/JS ([0-9.]+)/ },
 ];
@@ -27,9 +27,9 @@ export const LIBRARIES = [
 /** A call naming a release of a library not tested throws, never misroutes. @param {Headers} headers */
 function tested(headers) {
   const sortable = (/** @type {string} */ text) => text.split(".").map((part) => part.padStart(9, "0")).join("."); // in text order as in version order
-  for (const { name, majors, floor, label } of LIBRARIES) {
+  for (const { name, majors, floor, says = floor, label } of LIBRARIES) {
     const version = label.exec(`${headers.get("user-agent") ?? ""} ${headers.get("x-amz-user-agent") ?? ""}`)?.[1]; // a browser's, the second
-    if (version && (!majors.includes(Number(version.split(".")[0])) || sortable(version) < sortable(floor))) {
+    if (version && (!majors.includes(Number(version.split(".")[0])) || sortable(version) < sortable(says))) {
       throw new Error(`reflexer is tested on ${name} ${majors} from ${floor}, not ${version}`);
     }
   }

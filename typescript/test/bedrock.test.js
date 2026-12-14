@@ -639,7 +639,7 @@ async function untestedThrows(faulty, labels = UNTESTED, named = "user-agent") {
 }
 
 // Releases not tested: a newer major, an older one, one below the floor, as each library's calls name them
-const UNTESTED = ["api/bedrock-runtime#4.0.0", "api/bedrock-runtime#2.9.0", "api/bedrock-runtime#3.1.0", "ai-sdk-amazon-bedrock/6.0.0",
+const UNTESTED = ["api/bedrock-runtime#4.0.0", "api/bedrock-runtime#2.9.0", "api/bedrock-runtime#3.1.0", "api/bedrock-runtime#3.1158.0", "ai-sdk-amazon-bedrock/6.0.0",
   "ai-sdk-amazon-bedrock/5.0.1", "AnthropicBedrock/JS 2.0.0", "AnthropicBedrock/JS 0.9.0"];
 
 describe("Tested", () => {

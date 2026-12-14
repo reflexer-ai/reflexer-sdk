@@ -96,8 +96,8 @@
   },
   "reflexer": {
     "budget": {
-      "lines": 368,
-      "ifs": 61,
+      "lines": 374,
+      "ifs": 62,
       "privateNames": 0,
       "bedrock": {
         "files": [

@@ -461,6 +461,22 @@ describe("The client's own timeout at reflexer", () => {
     });
   }
 
+  test("the Anthropic class: a client's `fetch` that throws one and the same error does not make a later call go twice", async (t) => {
+    t.mock.method(console, "warn", () => {});
+    const same = new Error("made up");
+    let seen = /** @type {string[]} */ ([]);
+    const fetch = async (/** @type {any} */ input, /** @type {any} */ init = {}) => {
+      if (init.signal?.aborted) throw same;
+      seen.push(new URL(input).host);
+      return check.stalled(init.signal).catch(() => { throw same; });
+    };
+    const client = new sdk.anthropic.Anthropic({ apiKey: "made-up", reflexerKey: key, fetch, timeout: TIMEOUT, maxRetries: 0 });
+    await assert.rejects(client.messages.create({ model: "m", max_tokens: 1, messages: [], stream: true }));
+    seen = [];
+    await assert.rejects(ask(client)); // straight: reflexer has just failed
+    assert.deepEqual(seen, ["api.anthropic.com"]);
+  });
+
   test("the Anthropic class: a request of the SDK's with no signal, as one for a token, goes as it came", async () => {
     const client = new sdk.anthropic.Anthropic({ apiKey: "made-up", reflexerKey: key });
     const request = { url: "https://api.anthropic.com/v1/oauth/token", headers: new Headers() };

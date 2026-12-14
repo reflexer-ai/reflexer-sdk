@@ -198,10 +198,11 @@ export function tested(headers) {
  * cancel does (@anthropic-ai/sdk). Reflexer's leg cut, and not by the client, was cut by that timer, so `next` again,
  * straight. From 1.18.0 the SDK gives each `next` a signal and a timer of its own: the request's signal is still live, and
  * the failure says that the leg was cut. Before, the timer ended the request's signal: the second call has the client's
- * whole timeout and its cancel (`ctx.options.signal`) from here. A stream read under an ended signal is empty, or an
- * error, so a streamed call is then not sent again here: the SDK's own retry goes straight. A middleware of the client's
- * that swaps `request.signal` for one of its own and aborts it reads here as a timeout; one inside this that swaps it, or
- * throws an error of its own, can make the check miss: the call fails as with the SDK's own class.
+ * whole timeout and its cancel (`ctx.options.signal`) from here. Under an ended signal a stream can come back empty, from
+ * 1.18.0, or fail once it is sent, `messages.stream()`'s before: a streamed call is then not sent again here, and the SDK's
+ * own retry goes straight. A middleware of the client's that swaps `request.signal` for one of its own and aborts it reads
+ * here as a timeout; one inside this that swaps it, or throws an error of its own, can make the check miss: the call fails
+ * as with the SDK's own class.
  * @param {any} request @param {any} next @param {any} ctx
  */
 async function afterTimeout(request, next, ctx) {
@@ -210,11 +211,12 @@ async function afterTimeout(request, next, ctx) {
   } catch (/** @type {any} */ failure) {
     const { signal, timeout, stream } = ctx?.options ?? {};
     const ended = request.signal?.aborted;
-    if (!CUT.has(ended ? request.signal : failure) || (ended && stream) || !timeout) throw failure;
+    const cut = CUT.has(ended ? request.signal : failure);
     CUT.delete(failure); // a client's `fetch` may throw it again, for another call
+    if (!cut || (ended && stream) || !timeout) throw failure;
     const headers = new Headers(request.headers);
     headers.set(SKIP, "true"); // straight: the line takes it off
-    return ended ? bounded((cut) => next({ ...request, headers, signal: cut }), signal, timeout) : next({ ...request, headers });
+    return ended ? bounded((late) => next({ ...request, headers, signal: late }), signal, timeout) : next({ ...request, headers });
   }
 }
 

@@ -652,6 +652,10 @@ describe("Tested", () => {
     }
   });
 
+  test("the oldest AWS JS supported is taken: its calls name the release before it", async () => {
+    assert.deepEqual(await untestedThrows(sdk, ["api/bedrock-runtime#3.1159.0"]), { "api/bedrock-runtime#3.1159.0": false });
+  });
+
   test("a release not tested throws, and nothing is sent", async () => {
     assert.ok(Object.values(await untestedThrows(sdk)).every(Boolean), JSON.stringify(await untestedThrows(sdk)));
   });

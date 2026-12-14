@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { describe, test } from "node:test";
-import { VERSION } from "@anthropic-ai/sdk/version";
 import * as check from "./checks.js";
 
 const sdk = await check.load();
@@ -494,7 +493,7 @@ describe("The client's own timeout at reflexer", () => {
     assert.ok(took < 2 * TIMEOUT - 20, `took ${took}ms`);
   });
 
-  test("the Anthropic class: after the timeout, a stream's `controller.abort()` stops the call to Anthropic from 1.18.0, and not before, a known limit; the client's signal does", async (t) => {
+  test("the Anthropic class, a known limit: after the timeout, a stream's `controller.abort()` does not stop the call to Anthropic; the client's signal does", async (t) => {
     t.mock.method(console, "warn", () => {});
     const legs = /** @type {AbortSignal[]} */ ([]);
     const fetch = async (/** @type {any} */ input, /** @type {any} */ init = {}) => {
@@ -509,8 +508,7 @@ describe("The client's own timeout at reflexer", () => {
     const stream = await client.messages.create({ model: "m", max_tokens: 1, messages: [], stream: true }, { signal: cancel.signal });
     assert.equal(legs.length, 2);
     stream.controller.abort();
-    const minor = Number(VERSION.split(".")[1]);
-    assert.equal(legs[1].aborted, minor >= 18, "the stream's own controller, at the call to Anthropic");
+    assert.equal(legs[1].aborted, false, "the stream's own controller reached the call to Anthropic");
     cancel.abort();
     assert.equal(legs[1].aborted, true, "the client's own signal did not reach the call to Anthropic");
   });

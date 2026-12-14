@@ -28,7 +28,7 @@ const STREAMED = /(:streamGenerateContent|\/invoke-with-response-stream|\/conver
 const KEPT = ["method", "signal", "dispatcher"]; // of a client's request options, what reflexer's request keeps
 export const HEADERS_TIMEOUT = 300_000; // ms reflexer's leg waits for its answer to start: undici's own default, provisional
 const WAYS = new WeakMap(); // each fetch made here, and its way, for an SDK's copy of a client
-const CUT = new WeakMap(); // a key: each failure of a call whose client's signal ended during reflexer's leg
+const CUT = new WeakMap(); // each client's signal that ended during reflexer's leg, as a key
 
 
 /**
@@ -50,7 +50,6 @@ function through(wire, way) {
     const streamed = STREAMED.test(String(input).split(/[?#]/)[0]) || /"stream":\s*true/.test(textOf(init.body) ?? ""); // after a timeout, its caller has ended it already
     const live = !init.signal?.aborted; // the client's own signal, still live as reflexer's leg starts
     const began = live && !streamed && !named.includes("openai") ? performance.now() : null; // openai ends its call at a signal it was given, and hands it on: an answer after it would reach nobody
-    let cut = false;
     try {
       const ours = toReflexer(reflexer, input, init);
       if (ours) {
@@ -59,16 +58,11 @@ function through(wire, way) {
         await answer.body?.cancel();
       }
     } catch (failure) {
-      cut = live && !!init.signal?.aborted;
+      if (live && init.signal?.aborted) CUT.set(init.signal, true);
       reflexer.failed(failure);
     }
     const signal = afresh(init.signal, began);
-    try {
-      return await send(...staysStraight(input, signal === init.signal ? init : { ...init, signal })); // no `signal` key added: it would drop a `Request`'s own
-    } catch (failure) {
-      if (cut && failure instanceof Error) CUT.set(failure, true);
-      throw failure;
-    }
+    return send(...staysStraight(input, signal === init.signal ? init : { ...init, signal })); // no `signal` key added: it would drop a `Request`'s own
   }
 
   WAYS.set(routed, way);
@@ -194,23 +188,22 @@ export function tested(headers) {
 
 /**
  * The middleware `client` adds for an SDK that arms its timeout around each inner fetch and cuts with no reason, as a
- * cancel does (@anthropic-ai/sdk). Reflexer's leg cut, and not by the client, was cut by the timer, so `next` again,
- * straight, with the client's whole timeout to the answer's start. Its caller waits, streamed too. From 1.18.0 the SDK
- * gives each `next` a timer of its own, and the request's signal stays live; before, the timer ended that signal, so the
- * second call has one made here, the client's own (`ctx.options.signal`) joined. A middleware of the client's that swaps
- * `request.signal` for one of its own and aborts it reads here as a timeout; one inside this that throws an error of its
- * own for ours makes the check miss: the call fails as before.
+ * cancel does (@anthropic-ai/sdk). Above that timer it sees the client's own signal (`ctx.options.signal`): reflexer's leg
+ * cut while that signal is live was cut by the timer, so `next` again, straight, with the client's whole timeout to the
+ * answer's start, as the SDK's own timer, and its cancel joined. Its caller waits, streamed too. A middleware of the
+ * client's that swaps `request.signal` for one of its own and aborts it reads here as a timeout; a per-request one, inside
+ * this, that swaps it makes the check miss: the call fails as before.
  * @param {any} request @param {any} next @param {any} ctx
  */
 async function afterTimeout(request, next, ctx) {
+  const own = AbortSignal.any([request.signal]); // ours: from 1.18.0 the SDK puts a signal of its own, which its timer cuts, in place of the request's, and leaves any other
   try {
-    return await next(request);
-  } catch (/** @type {any} */ failure) {
+    return await next({ ...request, signal: own });
+  } catch (failure) {
     const { signal, timeout } = ctx?.options ?? {};
-    if (!CUT.has(failure) || !timeout) throw failure;
+    if (!CUT.has(own) || !timeout) throw failure;
     const headers = new Headers(request.headers);
     headers.set(SKIP, "true"); // straight: the line takes it off
-    if (!request.signal.aborted) return next({ ...request, headers });
     return bounded((cut) => next({ ...request, headers, signal: cut }), signal, timeout);
   }
 }
